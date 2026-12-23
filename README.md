@@ -1,10 +1,8 @@
-# CodeSeed
+# 🍃 CodeSeed
 
 [![Release](https://img.shields.io/github/v/release/Jayshil06/CodeSeed)](https://github.com/Jayshil06/CodeSeed/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)](pyproject.toml)
-
-Developed by **[Jayshil](https://github.com/Jayshil06)**.
 
 CodeSeed is a local terminal assistant for short Python coding and debugging tasks. Its 6.37-million-parameter Transformer and tokenizer were trained from scratch on CPU. You can compare the network's own output with the assisted CLI, review proposed file changes, and explore real Python fixes with links to their source commits.
 
@@ -62,6 +60,7 @@ add phone and age
 | Raw model | `--raw` or `/raw PROMPT` sends a single prompt directly to the Transformer. This bypasses example search and task routing. |
 | Assisted mode | The default CLI combines neural generation with local example search, syntax checks and specialist models for API drafts, field edits and numeric tasks. |
 | Files | `/files`, `/find`, `/read` and `/explain` inspect a project. Use `/new`, `/fix`, `/save` or `/replace` to propose changes. Review the diff before approving. `/undo` reverses the last write in this session. |
+| Prompt | **Tab** completes commands and file names. **Up** recalls requests from this session. **Ctrl+C** stops the current task or clears the line, and closes the session when the line is empty. Set `NO_COLOR=1` to turn colors off. |
 | Clipboard | **Ctrl+V** pastes editable text. **Alt+V** attaches a copied image. Press Enter to extract its text locally. If your terminal intercepts Alt+V, try Escape then V. |
 
 Windows uses local Windows OCR. macOS and Linux require Tesseract with English language data. Linux clipboard access also needs `wl-clipboard` or `xclip`. The release was tested on Windows.
@@ -98,3 +97,7 @@ Two checks require the locally reconstructed project corpus. See the [training a
 ## License
 
 Original CodeSeed code is available under the [MIT License](LICENSE). The bundled Python documentation and upstream code excerpts retain their respective licenses. See [third-party notices](THIRD_PARTY.md).
+
+---
+
+Developed by **[Jayshil](https://github.com/Jayshil06)**.

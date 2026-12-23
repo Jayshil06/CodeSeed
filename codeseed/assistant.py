@@ -1,13 +1,15 @@
 """Local terminal assistant. Never execute project or generated code."""
 
 import argparse
+import difflib
 import re
 import shlex
+import signal
 import sys
 from itertools import islice
 from pathlib import Path
 
-from . import __version__
+from . import __version__, ui
 from .engine import Decoder
 from .features import words
 from .language import Language
@@ -15,18 +17,20 @@ from .ocr import SIGNATURES, extract, recognize
 from .program import Program
 from .reference import reference
 from .skills import check_support, explain, repair, validate
+from .ui import say
 from .workspace import EXTENSIONS, Workspace, decode, visible
 
 HELP = """Ask for Python code or choose a project command. Quote paths containing spaces.
+
+Explore
   /files [folder]             List project text files and images
   /find TEXT                  Search up to 300 files
-  /docs NAME                  Search local Python documentation
-  /raw PROMPT                 Decode with the new Transformer alone
-  /related PROMPT             Inspect related examples and project fixes
   /read FILE [start end]      Show numbered lines
-  Alt+V                       Attach a copied image, then Enter to read it
-  Ctrl+V                      Paste editable text at the cursor
   /explain [FILE]             Summarize Python structure or the last result
+  /docs NAME                  Search local Python documentation
+  /related PROMPT             Inspect related examples and project fixes
+
+Create and edit
   /new FILE PROMPT            Generate a new Python file
   /fix FILE [function]        Propose a focused repair
   /save FILE                  Save the last answer in a new file
@@ -34,8 +38,23 @@ HELP = """Ask for Python code or choose a project command. Quote paths containin
   /replace FILE "old" "new"   Change one unique piece of text
   /write FILE                 Type replacement text, then /end
   /undo                       Reverse the last write in this session
-  /examples   /help   /quit
+  /raw PROMPT                 Decode with the new Transformer alone
+
+Session
+  /examples                   Show requests to try
+  /help                       Show this help
+  /quit                       Close the session
+
+Keys
+  Tab                         Complete a command or file name
+  Up and Down                 Recall requests from this session
+  Alt+V                       Attach a copied image, then Enter to read it
+  Ctrl+V                      Paste editable text at the cursor
+  Ctrl+C                      Stop the current task or clear the line
+  Ctrl+L                      Clear the screen
+
 I show the diff and ask before writing. I never execute your project."""
+COMMANDS = dict(re.findall(r"^  (/\w+).*?  +(\S.*)$", HELP, re.M))
 EXAMPLES = """Try a request like one of these.
   /raw implement binary search
   /related urllib3 retry after header
@@ -54,12 +73,9 @@ EXAMPLES = """Try a request like one of these.
   /explain main.py"""
 
 
-def say(text):
-    print(visible(str(text)))
-
-
 def confirm(diff):
-    say("\nHere’s the proposed change.\n" + diff)
+    say("\nHere’s the proposed change.")
+    ui.paint(*ui.diff(diff))
     try:
         return input("\nApply this change? [y/N] ").strip().lower() in ("yes", "y")
     except EOFError:
@@ -78,7 +94,7 @@ def typed_text(editor=None):
     lines = []
     while True:
         try:
-            s = editor.read("", images=False)[0] if editor else input()
+            s = editor.read("  │ ", images=False)[0] if editor else input()
         except EOFError:
             s = "/cancel"
         if s == "/cancel":
@@ -91,8 +107,12 @@ def typed_text(editor=None):
 ALIASES = [
     (r"(?:please )?(?:save|write) (?:it|this|the code) (?:to|in|as) (.+)", r"/save \1"),
     (r"(?:please )?(?:read|open|show) (?:the file )?@?(.+\.\w+)", r"/read \1"),
-    (r"(?:please )?explain @?(.+\.\w+)", r"/explain \1"),
+    (r"(?:please )?explain (?:the (?:code|file) (?:in )?)?@?(.+\.\w+)", r"/explain \1"),
     (r"(?:please )?(?:fix|debug) @?([\w./-]+\.py)(?: (\w+))?", r"/fix \1 \2"),
+    (
+        r"(?:please )?(?:fix|debug) (?:the )?(\w+)(?: function)? in @?([\w./-]+\.py)",
+        r"/fix \2 \1",
+    ),
     (r"(?:please )?(?:create|write|make) ([\w./-]+\.py) (?:with|for|to) (.+)", r"/new \1 \2"),
     (r"(.+?) (?:and save (?:it )?(?:as|in|to)|in) ([\w./-]+\.py)", r"/new \2 \1"),
 ]
@@ -121,19 +141,27 @@ class Session:
 
     def neural(self):
         if self.generator is None:
-            from .neural import Neural
-
+            # An interrupted PyTorch import cannot be retried, so finish it before stopping.
+            pressed = []
+            previous = signal.signal(signal.SIGINT, lambda *_: pressed.append(True))
+            try:
+                from .neural import Neural
+            finally:
+                signal.signal(signal.SIGINT, previous)
+            if pressed:
+                raise KeyboardInterrupt
             self.generator = Neural()
         return self.generator
 
     def raw(self, prompt):
-        result = self.neural().generate(prompt)
+        with ui.working("Growing raw output"):
+            result = self.neural().generate(prompt)
         self.last_code = self.focus = ""
         self.ocr_text = None
         self.pending_api = False
         self.program = None
         if result.text:
-            say(result.text)
+            ui.paint(*ui.python(result.text))
         if not result.ended:
             print("Incomplete generation. No end token before the context limit.", file=sys.stderr)
         elif not result.text:
@@ -144,9 +172,10 @@ class Session:
     def save(self, name, text, before):
         validate(name, text)
         result = self.ws.write(name, text, self.approve, before)
-        if result.startswith("I saved"):
+        saved = result.startswith("I saved")
+        if saved:
             self.focus = name
-        say(result)
+        say(result, "✓" if saved else "•")
 
     def show(self, name, span):
         lines = self.ws.read(name).splitlines()
@@ -160,8 +189,10 @@ class Session:
         if not 1 <= start <= end or start > len(lines) or end - start >= 200:
             raise ValueError("Choose up to 200 lines starting within the file.")
         end = min(end, len(lines))
-        say(f"{name}  |  lines {start}-{end} of {len(lines)}")
-        say("\n".join(f"{n:4}  {lines[n - 1]}" for n in range(start, end + 1)))
+        ui.paint(("leaf", name), ("dim", f"  |  lines {start}-{end} of {len(lines)}"))
+        text = "\n".join(lines[start - 1 : end])
+        parts = ui.python(text) if name.lower().endswith((".py", ".pyi")) else [("", text)]
+        ui.paint(*ui.numbered(parts, start))
         if end < len(lines):
             say(f'Continue with /read "{name}" {end + 1} {min(end + 100, len(lines))}')
 
@@ -176,7 +207,7 @@ class Session:
                 continue
             for i, line in enumerate(lines, 1):
                 if term.casefold() in line.casefold():
-                    say(f"{name}:{i}  {line.strip()[:180]}")
+                    ui.paint(("leaf", f"{name}:{i}"), ("", f"  {line.strip()[:180]}"))
                     count += 1
                     if count == 30:
                         say("Showing the first 30 matches.")
@@ -275,9 +306,10 @@ class Session:
             raise ValueError(
                 f"{name} exists. Use /fix, /append or /replace to preserve surrounding code."
             )
-        note, code = self.respond(prompt)
+        with ui.working("Growing an answer"):
+            note, code = self.respond(prompt)
         if code is None:
-            say(note)
+            say(note, ui.ICON)
             if name:
                 say("No file was written.")
             return
@@ -285,13 +317,13 @@ class Session:
         self.last_code = code
         if not self.interactive:
             note = note.replace(" Ask “why” for a short walkthrough.", "")
-        say(note)
+        say(note, ui.ICON)
         if name:
             self.save(name, code.rstrip() + "\n", None)
         else:
-            say("\n" + code + "\n")
+            ui.paint(("", "\n"), *ui.python(code), ("", "\n"))
             if self.interactive:
-                say("Use /save FILE to review a file change.")
+                ui.paint(("dim", "Use /save FILE to review a file change."))
 
     def file_command(self, cmd, rest):
         name, arg = unpack(rest)
@@ -311,10 +343,11 @@ class Session:
             if cmd == "/fix":
                 if before is None or not name.lower().endswith(".py"):
                     raise ValueError("Choose an existing Python file with /fix FILE [function].")
-                note, text = repair(
-                    self.decoder(), decode(before), arg, suggest=self.neural().propose
-                )
-                say(note)
+                with ui.working("Looking for a repair"):
+                    note, text = repair(
+                        self.decoder(), decode(before), arg, suggest=self.neural().propose
+                    )
+                say(note, ui.ICON)
             elif cmd == "/write":
                 text = typed_text(self.editor)
             else:
@@ -338,9 +371,10 @@ class Session:
         results = []
         for i, source in enumerate(sources, 1):
             try:
-                results.append(
-                    recognize(source) if isinstance(source, bytes) else extract(self.ws, source)
-                )
+                with ui.working("Reading the image"):
+                    results.append(
+                        recognize(source) if isinstance(source, bytes) else extract(self.ws, source)
+                    )
             except (ValueError, OSError) as exc:
                 if len(sources) == 1:
                     raise
@@ -356,7 +390,8 @@ class Session:
             say("\nUse /save notes.txt to preview a new file.")
         if re.search(r"\b(fix|debug|repair)\b", question, re.I):
             try:
-                note, code = self.neural().propose("fix: " + text)
+                with ui.working("Looking for a repair"):
+                    note, code = self.neural().propose("fix: " + text)
             except ValueError as exc:
                 say(f"I couldn't suggest a fix. {exc}")
             else:
@@ -371,14 +406,16 @@ class Session:
         low = line.lower().rstrip("?.!")
         if low in ("exit", "quit", "/quit", "/exit"):
             return False
-        if low in ("/help", "help"):
-            say(HELP)
+        if low == "help" or low.partition(" ")[0] == "/help":
+            ui.paint(*ui.commands(HELP))
             return
         if low.startswith("/raw ") or low == "/raw":
             self.raw(line.partition(" ")[2])
             return
         if low.startswith("/related ") or low == "/related":
-            say(self.neural().related(line.partition(" ")[2]))
+            with ui.working("Searching examples"):
+                found = self.neural().related(line.partition(" ")[2])
+            say(found)
             return
         if self.raw_mode and not line.startswith("/"):
             self.raw(line)
@@ -455,7 +492,9 @@ class Session:
                 raise ValueError('Use /replace FILE "old text" "new text". Use / for folders.')
             name, old, new = parts
             before = self.ws.snapshot(name)
-            text = decode(before or b"")
+            if before is None:
+                raise ValueError(f"I couldn't find {name}. Use /files to check its path.")
+            text = decode(before)
             if text.count(old) != 1:
                 raise ValueError(
                     "The old text must occur exactly once. Use /find to choose a unique phrase."
@@ -464,7 +503,10 @@ class Session:
         elif cmd in ("/new", "/read", "/fix", "/explain", "/append", "/save", "/write"):
             self.file_command(cmd, rest)
         elif cmd.startswith("/"):
-            raise ValueError("I don’t recognize that command. Try /help.")
+            close = difflib.get_close_matches(cmd, COMMANDS, 1)
+            raise ValueError(
+                f"I don’t recognize that command. Try {close[0] if close else '/help'}."
+            )
         else:
             self.generate(line)
 
@@ -498,38 +540,42 @@ def main():
             return 0
         session = Session(opts.root or Path.cwd(), interactive=not opts.prompt)
         session.raw_mode = opts.raw
-        if opts.raw and opts.prompt:
-            session.raw(" ".join(opts.prompt))
-            return 0
     except (OSError, ValueError) as err:
         parser.error(str(err))
     if not opts.prompt:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            from .editor import Editor
+            from .editor import Editor, Suggest
 
-            session.editor = Editor()
-        say(
-            f"CodeSeed {__version__}  /  {'raw Transformer' if opts.raw else 'local Python assistant'}\nProject: {session.ws.root}\n"
-            "Alt+V attaches an image. Ctrl+V pastes text. Try /help for more."
-        )
+            session.editor = Editor(Suggest(COMMANDS, session.ws.files))
+        mode = "Raw Transformer" if opts.raw else "Local Python assistant"
+        ui.banner(__version__, mode, session.ws.root)
     while True:
+        images = []
         try:
             if session.editor:
                 line, images = session.editor.read()
-                if images:
-                    session.read_images(images, line)
-                    continue
             else:
-                line = " ".join(opts.prompt) if opts.prompt else input("\nYou > ")
-            if session.route(line) is False:
-                break
+                line = " ".join(opts.prompt) if opts.prompt else input(ui.PROMPT)
         except (KeyboardInterrupt, EOFError):
             say("\nSession closed.")
             break
-        except (ValueError, OSError, RecursionError) as err:
-            say(str(err))
+        try:
+            if images:
+                session.read_images(images, line)
+            elif opts.raw and opts.prompt:
+                session.raw(line)
+            elif session.route(line) is False:
+                say("Session closed.", ui.ICON)
+                break
+        except KeyboardInterrupt:
             if opts.prompt:
+                return 130
+            say("\nStopped. Use /quit to close the session.")
+        except (ValueError, OSError, RecursionError) as err:
+            if opts.prompt:
+                print(visible(str(err)), file=sys.stderr)
                 return 1
+            say(err, "✗", "error")
         if opts.prompt:
             break
     return 0

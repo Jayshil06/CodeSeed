@@ -11,7 +11,7 @@ def parse_python(source):
         return tree
     except SyntaxError as exc:
         raise ValueError(
-            f"Python reports {exc.msg} on line {exc.lineno}. I have not saved it."
+            f"Python reports {exc.msg} on line {exc.lineno}. Nothing was saved."
         ) from exc
 
 

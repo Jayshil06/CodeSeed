@@ -2,14 +2,16 @@
 
 import codecs
 import os
+import signal
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
 
-from codeseed.assistant import Session
+from codeseed import ui
+from codeseed.assistant import COMMANDS, HELP, Session, main
 from codeseed.engine import Decoder
 
 
@@ -142,6 +144,98 @@ class CLITests(unittest.TestCase):
     def test_prompt_limit(self):
         with self.assertRaises(ValueError):
             self.model.generate("word " * 97)
+
+    def test_clear_errors(self):
+        (self.root / "latin.txt").write_bytes(b"caf\xe9")
+        for line, message in [
+            ("/read latin.txt", "UTF-8"),
+            ('/replace missing.md "a" "b"', "couldn't find missing.md"),
+            ("/flies", "Try /files"),
+            ("/zzz", "Try /help"),
+        ]:
+            with self.subTest(line=line), self.assertRaisesRegex(ValueError, message):
+                self.send(line)
+
+    def test_natural_file_requests(self):
+        (self.root / "maths.py").write_text("def divide(a, b):\n    return a / b\n")
+        self.assertIn("divide() on line 1", self.send("explain the code in maths.py"))
+        self.send("fix the divide function in maths.py")
+        self.assertIn("if b != 0", self.ws.read("maths.py"))
+
+    @unittest.skipIf(os.name == "nt", "POSIX permissions")
+    def test_new_file_permissions(self):
+        (self.root / "expected.txt").write_text("a")
+        self.ws.write("new.txt", "a", lambda diff: True, None)
+        modes = [(self.root / name).stat().st_mode for name in ("expected.txt", "new.txt")]
+        self.assertEqual(*modes)
+
+    def run_main(self, *args, **opts):
+        out, err = StringIO(), StringIO()
+        with (
+            patch("sys.argv", ["codeseed", "--root", str(self.root), *args]),
+            patch("builtins.input", **opts),
+            redirect_stdout(out),
+            redirect_stderr(err),
+        ):
+            return main(), out.getvalue(), err.getvalue()
+
+    def test_single_request_errors_use_stderr(self):
+        code, out, err = self.run_main("/read missing.py")
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("missing.py", err)
+        code, out, err = self.run_main("--raw", " ")
+        self.assertEqual((code, out), (1, ""))
+        self.assertNotIn("usage:", err)
+
+    def test_interrupt_keeps_the_session(self):
+        with patch.object(Session, "generate", side_effect=KeyboardInterrupt):
+            code, out, _ = self.run_main(side_effect=["implement binary search", "/files", "/quit"])
+            self.assertEqual(code, 0)
+            self.assertIn("Stopped", out)
+            self.assertIn("any supported files", out)
+            self.assertEqual(self.run_main("implement binary search")[0], 130)
+
+    def test_interrupt_waits_for_the_model_import(self):
+        finished = []
+
+        class Module:
+            @property
+            def Neural(self):
+                signal.raise_signal(signal.SIGINT)
+                finished.append(True)
+
+        with patch.dict("sys.modules", {"codeseed.neural": Module()}):
+            with self.assertRaises(KeyboardInterrupt):
+                self.session.neural()
+        self.assertTrue(finished)
+        self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+
+    def test_styling_preserves_text(self):
+        source = (
+            'class A:\n    """for\n    x"""\n    def f(self):  # if\n        return rb"a" + \'b\n'
+        )
+        self.assertEqual("".join(text for _, text in ui.python(source)), source)
+        self.assertIn(("name", "f"), ui.python(source))
+        self.assertIn(("comment", "# if"), ui.python(source))
+        self.assertEqual("".join(text for _, text in ui.commands(HELP)), HELP)
+        self.assertEqual(
+            [style for style, _ in ui.diff("--- a\n+++ a\n@@ -1 +1 @@\n--- sql\n+new\n same\n")],
+            ["dim", "dim", "hunk", "remove", "add", ""],
+        )
+        self.assertIn("/undo", COMMANDS)
+
+    def test_null_device_is_plain(self):
+        with open(os.devnull, "w", encoding="utf8") as null, redirect_stdout(null):
+            self.session.route("/files")
+            with ui.working("Testing"):
+                pass
+
+    def test_plain_output_has_no_control_codes(self):
+        (self.root / "a.py").write_text("x = 1\ny = 2\n")
+        self.assertEqual(
+            self.send("/read a.py"), "a.py  |  lines 1-2 of 2\n   1  x = 1\n   2  y = 2\n"
+        )
+        self.assertNotIn("\x1b", self.send("/help"))
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 import codecs
 import difflib
+import ntpath
 import os
 import stat
 import tempfile
@@ -63,7 +64,10 @@ def check_text(text):
 
 
 def decode(raw):
-    text = raw.decode("utf-8-sig")
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise ValueError("Choose a UTF-8 text file up to 256 KiB.") from exc
     check_text(text)
     if "\r\n" in text and "\n" in text.replace("\r\n", ""):
         raise ValueError("The file mixes line endings. Normalize them before editing.")
@@ -98,8 +102,8 @@ class Workspace:
                 or low in SKIP
                 or low.endswith((" ", "."))
                 or (
-                    os.path.isreserved(item)
-                    if hasattr(os.path, "isreserved")
+                    ntpath.isreserved(item)
+                    if hasattr(ntpath, "isreserved")
                     else PureWindowsPath(item).is_reserved()
                 )
                 or low.split(".")[0] in SECRET
@@ -197,6 +201,10 @@ class Workspace:
                         raise ValueError("The file changed. I stopped before replacing it.")
                     temp.replace(path)
                 else:
+                    # Temporary files are private. Give a new file the usual permissions.
+                    mask = os.umask(0)
+                    os.umask(mask)
+                    temp.chmod(0o666 & ~mask)
                     # Exclusive creation avoids overwriting a newly appeared file.
                     try:
                         os.link(temp, path)

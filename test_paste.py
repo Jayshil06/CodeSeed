@@ -8,8 +8,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from codeseed.assistant import Session
-from codeseed.editor import Editor
+from codeseed.editor import Editor, Suggest
 from codeseed.paste import clean_text
+from prompt_toolkit.document import Document
 from prompt_toolkit.input import create_pipe_input
 from prompt_toolkit.output import DummyOutput
 
@@ -72,6 +73,33 @@ class PasteTests(unittest.TestCase):
     def test_text_entry_keeps_indentation(self):
         with patch("codeseed.editor.clipboard", return_value="    pass"):
             self.assertEqual(self.read("\x16", images=False), ("    pass", []))
+
+    def test_ctrl_c_clears_the_line_then_closes(self):
+        with patch("codeseed.editor.clipboard", return_value=b"one"):
+            self.assertEqual(self.read("draft\x1bv\x03done"), ("done", []))
+        with self.assertRaises(KeyboardInterrupt):
+            self.read("\x03")
+
+    def test_history_skips_file_content_and_attachments(self):
+        with patch("codeseed.editor.clipboard", return_value=b"one"):
+            self.read("explain\x1bv")
+        self.read("private line", images=False)
+        self.assertEqual(self.editor.prompt.history.get_strings(), ["explain"])
+
+    def test_suggestions(self):
+        files = ["main.py", "my notes.md"]
+        suggest = Suggest(
+            {"/read": "Show", "/replace": "Change", "/undo": "Reverse"}, lambda: files
+        )
+
+        def complete(text):
+            return [c.text for c in suggest.get_completions(Document(text), None)]
+
+        self.assertEqual(complete("/re"), ["/read", "/replace"])
+        self.assertEqual(complete("/read ma"), ["main.py"])
+        self.assertEqual(complete('/read "my n'), ['"my notes.md"'])
+        for text in ("", "read", "/undo ma", "/read main.py 1", '/read "my notes.md" '):
+            self.assertEqual(complete(text), [], text)
 
 
 if __name__ == "__main__":
