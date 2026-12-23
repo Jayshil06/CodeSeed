@@ -5,7 +5,8 @@ import json
 import math
 import re
 from collections import Counter, defaultdict
-from importlib.resources import files
+
+from .assets import asset
 
 
 def terms(s):
@@ -40,7 +41,7 @@ class References:
         self.inv = defaultdict(list)
         self.sizes = []
         self.idf = {}
-        with (files("codeseed") / "references.jsonl").open(encoding="utf8") as f:
+        with asset("references.jsonl").open(encoding="utf8") as f:
             for i, line in enumerate(f):
                 r = json.loads(line)
                 self.rows.append(r)

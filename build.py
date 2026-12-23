@@ -7,6 +7,7 @@ import zipfile
 from importlib.metadata import distribution
 from pathlib import Path
 
+from codeseed.assets import NAMES, asset
 from codeseed.neural import load_weights
 
 HERE = Path(__file__).resolve().parent
@@ -14,7 +15,7 @@ MAIN = r"""
 import sys
 from importlib.util import find_spec
 if find_spec('torch') is None or find_spec('tokenizers') is None:
-    raise SystemExit('CodeSeed needs PyTorch and tokenizers. Use Python 3.13 and run python -m pip install torch tokenizers==0.22.2')
+    raise SystemExit('CodeSeed needs PyTorch and tokenizers. Use Python 3.13 and run python -m pip install torch numpy tokenizers==0.22.2')
 from codeseed.assistant import main
 raise SystemExit(main())
 """
@@ -53,19 +54,8 @@ def build(path, out):
         z.writestr("__main__.py", MAIN)
         z.write(HERE / "LICENSE", "LICENSE")
         # Do not package extra local checkpoints, datasets, settings or notes.
-        assets = [
-            "bpe.json",
-            "transformer.pt",
-            "weights.bin",
-            "config.json",
-            "language.bin",
-            "language.json",
-            "library.json",
-            "references.jsonl",
-            "upstream.txt",
-            "PYTHON-LICENSE.txt",
-        ]
-        for f in [*sorted(dst.glob("*.py")), *(dst / name for name in assets)]:
+        extras = [dst / name for name in ("library.json", "upstream.txt", "PYTHON-LICENSE.txt")]
+        for f in [*sorted(dst.glob("*.py")), *extras, *map(asset, NAMES)]:
             z.write(f, "codeseed/" + f.name)
 
 

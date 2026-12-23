@@ -9,14 +9,14 @@ import sys
 from itertools import islice
 from pathlib import Path
 
-from . import __version__, ui
+from . import __version__, assets, ui
 from .engine import Decoder
 from .features import words
 from .language import Language
 from .ocr import SIGNATURES, extract, recognize
 from .program import Program
 from .reference import reference
-from .skills import check_support, explain, repair, validate
+from .skills import check_safety, check_support, explain, repair, validate
 from .ui import say
 from .workspace import EXTENSIONS, Workspace, decode, visible
 
@@ -154,6 +154,7 @@ class Session:
         return self.generator
 
     def raw(self, prompt):
+        check_safety(prompt)
         with ui.working("Growing raw output"):
             result = self.neural().generate(prompt)
         self.last_code = self.focus = ""
@@ -243,6 +244,7 @@ class Session:
         return revised
 
     def respond(self, prompt):
+        check_safety(prompt)
         if self.language is None:
             self.language = Language()
         if self.pending_api:
@@ -525,8 +527,9 @@ def main():
         "prompt", nargs="*", help="one request, or omit to start an interactive session"
     )
     opts = parser.parse_args()
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         if opts.ocr is not None:
             if opts.prompt:
@@ -549,6 +552,17 @@ def main():
             session.editor = Editor(Suggest(COMMANDS, session.ws.files))
         mode = "Raw Transformer" if opts.raw else "Local Python assistant"
         ui.banner(__version__, mode, session.ws.root)
+    if not assets.ready():
+        print("Downloading the model files, about 47 MB. This happens once.", file=sys.stderr)
+        try:
+            with ui.working("Downloading the model"):
+                assets.download()
+        except KeyboardInterrupt:
+            return 130
+        except ValueError as err:
+            # File commands still work offline. A single request reports its own error.
+            if not opts.prompt:
+                say(err, "✗", "error")
     while True:
         images = []
         try:

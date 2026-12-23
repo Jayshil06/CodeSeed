@@ -1,6 +1,6 @@
 # Training and evaluation
 
-Training is optional. The first public release ships the trained decoder and tokenizer. The two smaller models that support the assisted interface are included as frozen inference assets. These instructions rebuild the six-layer Transformer.
+Training is optional. The trained models are published on [Hugging Face](https://huggingface.co/jayshil06/CodeSeed) and the CLI downloads them. That includes two smaller frozen models that support the assisted interface. These instructions rebuild the six-layer Transformer.
 
 ## Prepare the data
 
@@ -30,7 +30,7 @@ python build.py runs/focus/epoch2.pt --out candidate.pyz
 python candidate.pyz --raw "implement binary search"
 ```
 
-The build also refreshes the model in the codeseed source folder. The shipped decoder is in codeseed/transformer.pt alongside bpe.json. The tokenizer and floating point values can differ across environments.
+The build also puts the model in the codeseed source folder as transformer.pt and bpe.json. The CLI uses files in that folder before the Hugging Face version. Delete them to return to the released model. The tokenizer and floating point values can differ across environments.
 
 ## Train on your examples
 
@@ -44,6 +44,7 @@ Put one JSON object per line in a UTF-8 file. Use plain Python source for the an
 To continue the included checkpoint with personal.jsonl as the additional instruction set, try the following in a working copy. Use many varied high-quality examples and compare the results with the unmodified checkpoint. This starts a new optimizer and keeps the same tokenizer. To train from scratch, omit --start and include at least one pretraining pass and one instruction pass. A tiny number of examples may have little effect.
 
 ```text
+hf download jayshil06/CodeSeed transformer.pt bpe.json --local-dir codeseed
 python training/train.py --run runs/personal --start codeseed/transformer.pt --extra personal.jsonl --pretrain 0 --epochs 2 --lr 0.0003
 python build.py runs/personal/epoch2.pt --out personal.pyz
 python personal.pyz --raw "how do I triple n"
@@ -55,6 +56,7 @@ Install fastapi, httpx and email-validator to include the HTTP tests. The integr
 
 ```text
 python -m unittest -q test_cli test_language test_transformer test_paste test_ocr test_release
+hf download jayshil06/CodeSeed transformer.pt bpe.json --local-dir codeseed
 python training/compare.py --mode raw --out raw-results.json
 python training/compare.py --mode cli --out assisted-results.json
 python training/score.py codeseed/transformer.pt --split test --out project-scores.json
@@ -67,6 +69,17 @@ python training/free_run.py codeseed/transformer.pt --out new-project-targets.js
 
 The 30-prompt development set uses new wording for familiar solutions. The raw network matched 21 Python syntax trees and the assisted CLI matched 28. On different wording of known project examples, raw generation matched 7 of 25 functions and 15 of 25 changed lines exactly. In a separate free-generation check involving withheld targets, it matched 0 of 25 functions and 0 of 25 complete change hunks. An exact match can reject valid alternatives. Token prediction scores use earlier correct tokens and cannot measure the fraction of bugs solved.
 
+## Publish a new model
+
+Log in with `hf auth login`, then upload the files you changed.
+
+```text
+hf upload jayshil06/CodeSeed codeseed/transformer.pt transformer.pt
+hf upload jayshil06/CodeSeed codeseed/bpe.json bpe.json
+```
+
+Set `REVISION` in codeseed/assets.py to the newest commit ID on the model page. Each CLI version stays on its own model version until you do this.
+
 ## Keep private work local
 
-The example index and inference weights are tracked release assets. Rebuilding them changes those files. Git ignore patterns do not protect changes to tracked files. Use a separate private clone for personal training. Inspect `git status` and `git diff --cached --stat` before sharing a commit. Do not commit private prompts, logs, checkpoints or compiled distributions.
+Git ignores local model files and the example index. Use a separate private clone for personal training. Inspect `git status` and `git diff --cached --stat` before sharing a commit. Do not commit private prompts, logs, checkpoints or compiled distributions.

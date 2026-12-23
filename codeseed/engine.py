@@ -6,7 +6,8 @@ import operator
 import re
 import sys
 from array import array
-from importlib.resources import files
+
+from .assets import asset
 
 
 def dot(a, b):
@@ -18,11 +19,10 @@ dot = getattr(math, "sumprod", dot)
 
 class Weights:
     def __init__(self, config, data_file):
-        assets = files("codeseed")
-        cfg = self.cfg = json.loads((assets / config).read_text(encoding="utf8"))
+        cfg = self.cfg = json.loads(asset(config).read_text(encoding="utf8"))
         self.vocab = cfg["vocab"]
         raw = array("f")
-        raw.frombytes((assets / data_file).read_bytes())
+        raw.frombytes(asset(data_file).read_bytes())
         if sys.byteorder != "little":
             raw.byteswap()
         self.weights = {}

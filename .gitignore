@@ -80,11 +80,10 @@ mlruns/
 *.pickle
 *.npy
 *.npz
-# Explicitly released inference assets
-!/codeseed/transformer.pt
-!/codeseed/weights.bin
-!/codeseed/language.bin
-!/codeseed/references.jsonl
+# Local model files. Released ones are published on Hugging Face.
+/codeseed/bpe.json
+/codeseed/config.json
+/codeseed/language.json
 
 # User sessions, images and local demo databases
 *.log

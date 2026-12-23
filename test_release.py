@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from codeseed import __version__
+from codeseed.assets import asset
 from training.memory import EXCLUDE
 
 ROOT = Path(__file__).resolve().parent
@@ -16,7 +17,7 @@ class DistributionTests(unittest.TestCase):
         self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
 
     def test_filtered_examples_have_provenance(self):
-        with (ROOT / "codeseed/references.jsonl").open(encoding="utf8") as stream:
+        with asset("references.jsonl").open(encoding="utf8") as stream:
             for n, line in enumerate(stream, 1):
                 row = json.loads(line)
                 if row["project"] == "CodeSeed":
@@ -36,6 +37,8 @@ class DistributionTests(unittest.TestCase):
             ".venv/pyvenv.cfg",
             "repos/upstream/HEAD",
             "models/trial/epoch1.pt",
+            "codeseed/transformer.pt",
+            "codeseed/bpe.json",
             "data/personal.jsonl",
             "workspace.sqlite3",
             "private.key",

@@ -5,12 +5,12 @@ import io
 import math
 from dataclasses import dataclass
 from functools import lru_cache
-from importlib.resources import files
 from pathlib import Path
 
 import torch
 from tokenizers import Tokenizer
 
+from .assets import asset
 from .transformer import BOS, CONTEXT, EOS, SEP, Transformer
 
 
@@ -23,7 +23,7 @@ class Completion:
 
 
 def load_weights(checkpoint=None):
-    path = Path(checkpoint) if checkpoint else files("codeseed") / "transformer.pt"
+    path = Path(checkpoint) if checkpoint else asset("transformer.pt")
     bpe = (path.parent / "bpe.json").read_bytes()
     data = torch.load(io.BytesIO(path.read_bytes()), map_location="cpu", weights_only=True)
     if hashlib.sha256(bpe).hexdigest() != data["bpe_hash"]:

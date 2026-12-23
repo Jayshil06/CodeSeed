@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import torch
 
+from codeseed.assets import asset
 from codeseed.assistant import Session
 from codeseed.neural import Completion, Neural
 from codeseed.references import describe
@@ -91,7 +92,7 @@ class DecoderTests(unittest.TestCase):
             json.loads(line)["answer"]
             for line in (ROOT / "data/real-train.jsonl").read_text(encoding="utf8").splitlines()
         }
-        with (ROOT / "codeseed/references.jsonl").open(encoding="utf8") as stream:
+        with asset("references.jsonl").open(encoding="utf8") as stream:
             for line in stream:
                 row = json.loads(line)
                 if row["project"] != "CodeSeed" and row["answer"] not in allowed:
