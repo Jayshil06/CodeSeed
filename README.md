@@ -4,6 +4,8 @@
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB)](pyproject.toml)
 
+Developed by **[Jayshil](https://github.com/Jayshil06)**.
+
 CodeSeed is a local terminal assistant for short Python coding and debugging tasks. Its 6.37-million-parameter Transformer and tokenizer were trained from scratch on CPU. You can compare the network's own output with the assisted CLI, review proposed file changes, and explore real Python fixes with links to their source commits.
 
 The repository includes the inference weights. Once dependencies are installed, you can use the model without a cloud account, API key or model download.
@@ -72,7 +74,19 @@ The raw model has six layers, eight attention heads, a width of 256 and a 6,144-
 
 On a development set of 30 rephrased Python tasks, raw generation matched 21 reference syntax trees. The assistant matched 28 of 30. On a separate sample of 25 unseen functions and 25 unseen change hunks, the raw model matched none of the complete targets exactly. These checks compare structure or text. They do not establish functional correctness or general debugging ability.
 
-## Development
+## Contributing
+
+Contributors are welcome! Whether you're fixing a bug, improving the docs, or adding a feature, I'd love to see your work.
+
+1. [Fork CodeSeed](https://github.com/Jayshil06/CodeSeed/fork) and create a branch in your fork.
+2. Make your changes and run the tests below.
+3. [Open a pull request](https://github.com/Jayshil06/CodeSeed/compare) against `Jayshil06/CodeSeed:main`. Explain what changed and how you tested it.
+
+See the [contribution guide](CONTRIBUTING.md) for the Git commands and review process. You can also [report a bug or suggest a feature](https://github.com/Jayshil06/CodeSeed/issues/new).
+
+If you like CodeSeed, please give it a ⭐ **[star on GitHub](https://github.com/Jayshil06/CodeSeed)** to help others discover it.
+
+### Run the tests
 
 ```sh
 python -m pip install ".[test]"
