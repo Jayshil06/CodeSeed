@@ -14,7 +14,7 @@ git fetch upstream
 git switch -c fix/clipboard-paste upstream/main
 ```
 
-Use a branch in your fork for contributions. The upstream repository reserves branch creation and updates for maintainers. Changes to `main` go through pull requests.
+Contributors work in their own forks and submit pull requests to `main`. The repository owner can push directly to `main`. GitHub blocks force pushes and deletion of `main` for everyone.
 
 ## Make and test your change
 
