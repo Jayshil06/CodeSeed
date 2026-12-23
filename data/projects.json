@@ -1,0 +1,149 @@
+[
+  {
+    "name": "attrs",
+    "url": "https://github.com/python-attrs/attrs",
+    "revision": "71bcb936281a8649cc2fd29caa3c89bd5666af77",
+    "notices": [
+      "LICENSE"
+    ],
+    "commits": 1887
+  },
+  {
+    "name": "black",
+    "url": "https://github.com/psf/black",
+    "revision": "9eda7352ad186d780eae92560731b79171cf9cff",
+    "notices": [
+      "LICENSE"
+    ],
+    "commits": 2607
+  },
+  {
+    "name": "boltons",
+    "url": "https://github.com/mahmoud/boltons",
+    "revision": "d31d821d56c8f7756af9c30a864077f2e5855321",
+    "notices": [
+      "LICENSE"
+    ],
+    "commits": 1716
+  },
+  {
+    "name": "click",
+    "url": "https://github.com/pallets/click",
+    "revision": "656c391b60c93f2cb052967f7e9c66a8d678900d",
+    "notices": [
+      "LICENSE.txt"
+    ],
+    "commits": 3439
+  },
+  {
+    "name": "fastapi",
+    "url": "https://github.com/fastapi/fastapi",
+    "revision": "7cc661ea2f63568045e62e654fb1f5dc7beabc71",
+    "notices": [
+      "LICENSE"
+    ],
+    "commits": 2600
+  },
+  {
+    "name": "flask",
+    "url": "https://github.com/pallets/flask",
+    "revision": "49943b5a94413a530761350f04e896f76e8d620e",
+    "notices": [
+      "LICENSE.txt"
+    ],
+    "commits": 5566
+  },
+  {
+    "name": "httpx",
+    "url": "https://github.com/encode/httpx",
+    "revision": "e347fb5e93b91f7cf63a575f595f33db8d90fe20",
+    "notices": [
+      "LICENSE.md"
+    ],
+    "commits": 1529
+  },
+  {
+    "name": "itsdangerous",
+    "url": "https://github.com/pallets/itsdangerous",
+    "revision": "672971d66a2ef9f85151e53283113f33d642dabd",
+    "notices": [
+      "LICENSE.txt"
+    ],
+    "commits": 677
+  },
+  {
+    "name": "jinja",
+    "url": "https://github.com/pallets/jinja",
+    "revision": "b09c8735acaa4c2672efd24a254c417c161c0ded",
+    "notices": [
+      "LICENSE.txt"
+    ],
+    "commits": 2950
+  },
+  {
+    "name": "more-itertools",
+    "url": "https://github.com/more-itertools/more-itertools",
+    "revision": "38a26e64cb4527d8130cc1c64bb182cd3841946e",
+    "notices": [
+      "LICENSE"
+    ],
+    "commits": 2597
+  },
+  {
+    "name": "packaging",
+    "url": "https://github.com/pypa/packaging",
+    "revision": "51b50e70b51e377dd3f3de6eb32abffb73918c67",
+    "notices": [
+      "LICENSE",
+      "LICENSE.APACHE",
+      "LICENSE.BSD"
+    ],
+    "commits": 1257
+  },
+  {
+    "name": "pytest",
+    "url": "https://github.com/pytest-dev/pytest",
+    "revision": "f79d2749669abdb531bee8c696a430bdf42ddde8",
+    "notices": [
+      "LICENSE"
+    ],
+    "commits": 18145
+  },
+  {
+    "name": "requests",
+    "url": "https://github.com/psf/requests",
+    "revision": "76dfda3dbbe33933fa68700320ad889a3b97aa6a",
+    "notices": [
+      "LICENSE",
+      "NOTICE"
+    ],
+    "commits": 6497
+  },
+  {
+    "name": "rich",
+    "url": "https://github.com/Textualize/rich",
+    "revision": "7d1483398facc2a90e7dd247cf5a355980fb2d97",
+    "notices": [
+      "LICENSE"
+    ],
+    "commits": 4471
+  },
+  {
+    "name": "urllib3",
+    "url": "https://github.com/urllib3/urllib3",
+    "revision": "2cb4be9effbdb919d95b20b7142d71826f5d103b",
+    "notices": [
+      "LICENSE.txt"
+    ],
+    "commits": 4490
+  },
+  {
+    "name": "werkzeug",
+    "url": "https://github.com/pallets/werkzeug",
+    "revision": "48d43973bb934b4dd918a071f88c59deea84fdf0",
+    "notices": [
+      "LICENSE.txt"
+    ],
+    "commits": 6190
+  }
+]

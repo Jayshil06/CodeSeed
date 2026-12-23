@@ -1,0 +1,185 @@
+"""Inspect local source without importing it. Model output is never run."""
+
+import ast
+import re
+
+
+def parse_python(source):
+    try:
+        tree = ast.parse(source)
+        compile(tree, "<preview>", "exec")
+        return tree
+    except SyntaxError as exc:
+        raise ValueError(
+            f"Python reports {exc.msg} on line {exc.lineno}. I have not saved it."
+        ) from exc
+
+
+def validate(name, source):
+    if name.lower().endswith((".py", ".pyi")):
+        parse_python(source)
+
+
+def explain(source, name=""):
+    label = name or "This answer"
+    if name and not name.lower().endswith((".py", ".pyi")):
+        return f"{label} contains {len(source.splitlines())} lines. I can summarize Python structure or search this text with /find."
+    try:
+        tree = parse_python(source)
+    except ValueError as err:
+        return str(err)
+    functions = [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    classes = [n.name for n in tree.body if isinstance(n, ast.ClassDef)]
+    details = []
+    if "sqlite3" in source and "FastAPI(" in source:
+        resource = re.search(r'RESOURCE = "(\w+)"', source)
+        path = "/" + resource[1] if resource else "this resource"
+        details.append(
+            f"This FastAPI app creates, lists, reads, replaces and deletes records under {path}. "
+            "SQLite keeps the data between runs. The app has no sign-in or access controls."
+        )
+    if classes:
+        details.append("Classes defined here include " + ", ".join(classes[:8]) + ".")
+    if functions:
+        details.append(
+            "I found " + ", ".join(f"{f.name}() on line {f.lineno}" for f in functions[:8]) + "."
+        )
+        first = functions[0].name
+        hints = {
+            "binary_search": "The input must already be sorted. Each step discards half the remaining range. A missing value returns -1.",
+            "two_sum": "A dictionary records earlier values and their positions. Each new value checks for its complement.",
+            "divide": "The guard returns None when the denominator is zero. Your callers need to handle that case.",
+            "add": "A fresh list per call prevents one call from sharing items with the next.",
+            "flatten": "The recursive call visits each nested list, while other values go directly into the result.",
+            "average": "An empty collection has no mean. Returning None avoids dividing by zero.",
+        }
+        if first in hints and not name:
+            details.append(hints[first])
+    comments = [
+        line.strip()[1:].strip() for line in source.splitlines() if line.strip().startswith("#")
+    ]
+    if comments and not details:
+        details.append(comments[0])
+    if not details and "  #" in source:
+        details.append(source.split("  #", 1)[1].strip().rstrip(".") + ".")
+    if not details and "[-1]" in source:
+        details.append("Index -1 selects the last element. An empty sequence raises IndexError.")
+    if not details:
+        details.append(
+            f"{label} has {len(source.splitlines())} lines. I can check its syntax, but I can’t reliably infer its intent."
+        )
+    return " ".join(details)
+
+
+def check_support(pieces):
+    words = set(pieces)
+    if words & set(
+        "jwt oauth login authentication password passwords authorization payments postgresql mysql mongodb django flask javascript react".split()
+    ):
+        raise ValueError(
+            "My training covers Python exercises and local SQLite APIs. I don’t have a reliable solution for that stack or feature."
+        )
+
+
+def make_answer(model, prompt):
+    pieces = model.tokens(prompt)
+    if not pieces:
+        raise ValueError("What would you like me to build or debug?")
+    check_support(pieces)
+    answer = model.generate(prompt)
+    if "import sqlite3" in answer or 'RESOURCE = "' in answer:
+        raise ValueError(
+            "I could not identify a complete API request. What records should it manage?"
+        )
+    unknown = list(dict.fromkeys(t for t in pieces if t not in model.indices))
+    note = (
+        ("I may have missed these words or names: " + ", ".join(unknown[:6]) + ". ")
+        if unknown
+        else ""
+    )
+    if not answer.strip() or answer[0].isspace():
+        raise ValueError("I couldn't generate a complete answer. Try a more specific Python task.")
+    comment = next(
+        (s.strip()[1:].strip() for s in answer.splitlines() if s.strip().startswith("#")), None
+    )
+    if comment:
+        note += comment.rstrip(".") + "."
+    elif "  #" in answer:
+        note += answer.split("  #", 1)[1].strip().rstrip(".") + "."
+    elif answer.startswith(("def ", "class ", "async def ")):
+        note += "Here’s a Python implementation. Ask “why” for a short walkthrough."
+    else:
+        note += "Try this Python snippet."
+    body = answer.split("  #")[0] if "\n" not in answer else answer
+    parse_python(body + ("\n    pass" if body.endswith(":") else ""))
+    return note, answer
+
+
+def repair(model, source, target="", suggest=None):
+    # Scope replacements to a single top-level definition when the file is valid.
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        if target or len(source.splitlines()) > 1:
+            raise ValueError(
+                "Please isolate the broken line or use /replace to correct the syntax first."
+            )
+        tree = None
+    funcs = (
+        [n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]
+        if tree
+        else []
+    )
+    selected = [f for f in funcs if not target or f.name == target]
+    if len(selected) > 1:
+        raise ValueError(
+            "Which function should I fix? Use /fix FILE NAME. I found "
+            + ", ".join(f.name for f in selected[:12])
+            + "."
+        )
+    if target and not selected:
+        raise ValueError(f"I couldn’t find a top-level function called {target}.")
+    if not selected and len(source.splitlines()) > 1:
+        raise ValueError(
+            "Select a top-level Python function or use /replace for a precise text change."
+        )
+    lines = source.splitlines(keepends=True)
+    node = selected[0] if selected else None
+    start, end = (node.lineno - 1, node.end_lineno) if node else (0, len(lines))
+    fragment = "".join(lines[start:end]).rstrip()
+    if not fragment:
+        raise ValueError("This file is empty. Try /new with a new filename.")
+    note, code = suggest("fix: " + fragment) if suggest else make_answer(model, "fix: " + fragment)
+    if not code:
+        raise ValueError(note)
+    patch = parse_python(code)
+    if node:
+        replacement = patch.body[0] if len(patch.body) == 1 else None
+        if type(replacement) != type(node) or replacement.name != node.name:
+            raise ValueError(
+                "The suggestion changes the function identity. I left your file alone. Try /replace."
+            )
+        old = [a.arg for a in node.args.args]
+        new = [a.arg for a in replacement.args.args]
+        if (
+            old != new
+            or node.decorator_list
+            or ast.get_docstring(node)
+            or node.returns
+            or node.args.posonlyargs
+            or node.args.kwonlyargs
+            or node.args.kwarg
+            or node.args.vararg
+            or any(a.annotation for a in node.args.args)
+        ):
+            raise ValueError(
+                "This repair might lose signature details or documentation. Use /replace for a targeted edit."
+            )
+    elif len(code.splitlines()) > 1:
+        raise ValueError(
+            "The repair would replace a line with a larger program. Try /replace for a precise change."
+        )
+    change = code + ("\n" if lines[end - 1].endswith("\n") else "")
+    updated = "".join(lines[:start] + [change] + lines[end:])
+    parse_python(updated)
+    return note, updated

@@ -1,0 +1,5 @@
+torch==2.10.0
+numpy==2.4.2
+tokenizers==0.22.2
+prompt-toolkit==3.0.53
+wcwidth==0.9.6

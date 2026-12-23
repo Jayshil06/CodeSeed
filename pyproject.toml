@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codeseed-local"
+dynamic = ["version"]
+readme = "README.md"
+license = {file = "LICENSE"}
+authors = [{name = "Jayshil06"}]
+dependencies = ["prompt-toolkit==3.0.53","wcwidth==0.9.6","torch>=2.6","tokenizers==0.22.2"]
+requires-python = ">=3.10"
+description = "A local coding CLI for the CodeSeed model"
+
+[project.urls]
+Repository = "https://github.com/Jayshil06/CodeSeed"
+Issues = "https://github.com/Jayshil06/CodeSeed/issues"
+
+[project.optional-dependencies]
+test = ["fastapi", "email-validator", "httpx"]
+
+[tool.setuptools.dynamic]
+version = {attr = "codeseed.__version__"}
+
+[project.scripts]
+codeseed = "codeseed.assistant:main"
+
+[tool.setuptools]
+packages = ["codeseed"]
+
+[tool.setuptools.package-data]
+codeseed = ["weights.bin", "config.json", "language.bin", "language.json", "library.json", "PYTHON-LICENSE.txt", "transformer.pt", "bpe.json", "references.jsonl", "upstream.txt"]

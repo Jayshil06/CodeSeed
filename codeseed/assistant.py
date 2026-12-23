@@ -1,0 +1,535 @@
+"""Local terminal assistant. Never execute project or generated code."""
+
+import argparse
+import re
+import shlex
+import sys
+from itertools import islice
+from pathlib import Path
+
+from . import __version__
+from .engine import Decoder
+from .features import words
+from .language import Language
+from .ocr import SIGNATURES, extract, recognize
+from .program import Program
+from .reference import reference
+from .skills import check_support, explain, repair, validate
+from .workspace import EXTENSIONS, Workspace, decode, visible
+
+HELP = """Ask for Python code or choose a project command. Quote paths containing spaces.
+  /files [folder]             List project text files and images
+  /find TEXT                  Search up to 300 files
+  /docs NAME                  Search local Python documentation
+  /raw PROMPT                 Decode with the new Transformer alone
+  /related PROMPT             Inspect related examples and project fixes
+  /read FILE [start end]      Show numbered lines
+  Alt+V                       Attach a copied image, then Enter to read it
+  Ctrl+V                      Paste editable text at the cursor
+  /explain [FILE]             Summarize Python structure or the last result
+  /new FILE PROMPT            Generate a new Python file
+  /fix FILE [function]        Propose a focused repair
+  /save FILE                  Save the last answer in a new file
+  /append FILE                Append the last answer
+  /replace FILE "old" "new"   Change one unique piece of text
+  /write FILE                 Type replacement text, then /end
+  /undo                       Reverse the last write in this session
+  /examples   /help   /quit
+I show the diff and ask before writing. I never execute your project."""
+EXAMPLES = """Try a request like one of these.
+  /raw implement binary search
+  /related urllib3 retry after header
+  build a student CRUD API with name, email and grade
+  add phone and age
+  sum the squares of unique even numbers
+  explain json.dumps
+  make a full api of app user
+  implement binary search
+  create search.py with binary search
+  /new main.py build a REST API for products
+  /read main.py 1 30
+  extract text from images/error.png
+  /fix maths.py divide
+  /replace notes.md "draft" "ready"
+  /explain main.py"""
+
+
+def say(text):
+    print(visible(str(text)))
+
+
+def confirm(diff):
+    say("\nHere’s the proposed change.\n" + diff)
+    try:
+        return input("\nApply this change? [y/N] ").strip().lower() in ("yes", "y")
+    except EOFError:
+        return False
+
+
+def unpack(value):
+    match = re.fullmatch(r'(?:"([^"]+)"|(\S+))(?:\s+(.*))?', value, re.S)
+    if not match:
+        raise ValueError("Please provide a project file path. Use double quotes around spaces.")
+    return match[1] or match[2], (match[3] or "").strip()
+
+
+def typed_text(editor=None):
+    say("Enter replacement text. Finish with /end on its own line, or /cancel to stop.")
+    lines = []
+    while True:
+        try:
+            s = editor.read("", images=False)[0] if editor else input()
+        except EOFError:
+            s = "/cancel"
+        if s == "/cancel":
+            raise ValueError("No changes made.")
+        if s == "/end":
+            return "\n".join(lines) + "\n"
+        lines.append(s)
+
+
+ALIASES = [
+    (r"(?:please )?(?:save|write) (?:it|this|the code) (?:to|in|as) (.+)", r"/save \1"),
+    (r"(?:please )?(?:read|open|show) (?:the file )?@?(.+\.\w+)", r"/read \1"),
+    (r"(?:please )?explain @?(.+\.\w+)", r"/explain \1"),
+    (r"(?:please )?(?:fix|debug) @?([\w./-]+\.py)(?: (\w+))?", r"/fix \1 \2"),
+    (r"(?:please )?(?:create|write|make) ([\w./-]+\.py) (?:with|for|to) (.+)", r"/new \1 \2"),
+    (r"(.+?) (?:and save (?:it )?(?:as|in|to)|in) ([\w./-]+\.py)", r"/new \2 \1"),
+]
+
+
+class Session:
+    def __init__(self, root, approve=confirm, interactive=True):
+        self.ws = Workspace(root)
+        self.approve = approve
+        self.interactive = interactive
+        self.model = None
+        self.generator = None
+        self.raw_mode = False
+        self.language = None
+        self.program = None
+        self.last_code = ""
+        self.ocr_text = None
+        self.focus = ""
+        self.pending_api = False
+        self.editor = None
+
+    def decoder(self):
+        if self.model is None:
+            self.model = Decoder()
+        return self.model
+
+    def neural(self):
+        if self.generator is None:
+            from .neural import Neural
+
+            self.generator = Neural()
+        return self.generator
+
+    def raw(self, prompt):
+        result = self.neural().generate(prompt)
+        self.last_code = self.focus = ""
+        self.ocr_text = None
+        self.pending_api = False
+        self.program = None
+        if result.text:
+            say(result.text)
+        if not result.ended:
+            print("Incomplete generation. No end token before the context limit.", file=sys.stderr)
+        elif not result.text:
+            print("The model produced an empty response.", file=sys.stderr)
+        else:
+            self.last_code = result.text
+
+    def save(self, name, text, before):
+        validate(name, text)
+        result = self.ws.write(name, text, self.approve, before)
+        if result.startswith("I saved"):
+            self.focus = name
+        say(result)
+
+    def show(self, name, span):
+        lines = self.ws.read(name).splitlines()
+        self.focus = name
+        if span and not re.fullmatch(r"\d+\s+\d+", span):
+            raise ValueError("Use /read FILE or /read FILE START END.")
+        start, end = map(int, span.split()) if span else (1, min(len(lines), 100))
+        if not lines:
+            say(f"{name} is empty.")
+            return
+        if not 1 <= start <= end or start > len(lines) or end - start >= 200:
+            raise ValueError("Choose up to 200 lines starting within the file.")
+        end = min(end, len(lines))
+        say(f"{name}  |  lines {start}-{end} of {len(lines)}")
+        say("\n".join(f"{n:4}  {lines[n - 1]}" for n in range(start, end + 1)))
+        if end < len(lines):
+            say(f'Continue with /read "{name}" {end + 1} {min(end + 100, len(lines))}')
+
+    def search(self, term):
+        if not term:
+            raise ValueError("Use /find followed by a word or phrase.")
+        count = 0
+        for name in islice(self.ws.files(), 300):
+            try:
+                lines = self.ws.read(name).splitlines()
+            except (ValueError, OSError):
+                continue
+            for i, line in enumerate(lines, 1):
+                if term.casefold() in line.casefold():
+                    say(f"{name}:{i}  {line.strip()[:180]}")
+                    count += 1
+                    if count == 30:
+                        say("Showing the first 30 matches.")
+                        return
+        if not count:
+            say("I didn’t find that text in the files I checked.")
+
+    def resolve_api(self, prompt, result):
+        """Use an independent Transformer prediction for ambiguous resource tags."""
+        labels = [(w, p) for w, t, p in result.labels if t == "resource" and p > 0.45]
+        if len(labels) == 1:
+            return result
+        # The older model can hallucinate a familiar entity. Require explicit
+        # evidence for its proposal in the original request before accepting it.
+        try:
+            prediction = self.decoder().generate(prompt)
+        except ValueError:
+            return None
+        match = re.search(r'^RESOURCE = "([a-z_]+)"$', prediction, re.M)
+        if not match:
+            return None
+        name = match[1]
+        tokens = words(prompt)
+        aliases = self.language.cfg["aliases"].get(name, [])
+        if not any(alias in tokens for alias in aliases):
+            return None
+        revised = self.language.predict("build an API for " + name)
+        if revised.intent != "api" or not any(
+            w == name and t == "resource" for w, t, _ in revised.labels
+        ):
+            return None
+        revised.labels.extend(entry for entry in result.labels if entry[1] != "resource")
+        return revised
+
+    def respond(self, prompt):
+        if self.language is None:
+            self.language = Language()
+        if self.pending_api:
+            self.pending_api = False
+            if len(prompt.split()) <= 3:
+                prompt = "build an API for " + prompt
+        result = self.language.predict(prompt, sample=self.interactive)
+        if result.intent in (
+            "pipeline",
+            "docs",
+            "talk",
+        ) and self.neural().prefers_code(prompt):
+            self.program = None
+            return self.neural().propose(prompt)
+        if result.intent == "talk":
+            if result.text and not result.text.startswith(("#", "def ", "@")):
+                return result.text, None
+        if result.intent == "docs":
+            return reference(prompt), None
+        if result.intent == "missing":
+            self.pending_api = True
+            return "What type of record should the API store? You can include the fields too.", None
+        if result.intent in ("add", "remove") and self.program:
+            changed = self.program.change(result)
+            note, code = changed.render()
+            self.program = changed
+            return note + " This is a revised draft. Existing databases may need a migration.", code
+        if result.intent in ("add", "remove"):
+            return "Which API should I edit? Describe the API and its fields first.", None
+        if result.intent == "api":
+            check_support(words(prompt))
+            if len(prompt.split()) > 48:
+                raise ValueError("Please limit the API description to 48 words.")
+            result = self.resolve_api(prompt, result)
+            if result is None:
+                self.pending_api = True
+                return "Which record type do you want to manage?", None
+            program = Program.from_result(result, self.language.cfg)
+            note, code = program.render()
+            self.program = program
+            return note, code
+        self.program = None
+        if result.intent == "pipeline":
+            if (
+                not result.text.startswith("def process(values):")
+                or "    return " not in result.text
+            ):
+                raise ValueError(
+                    "I couldn’t complete that calculation. Please describe the steps separately."
+                )
+            validate("answer.py", result.text)
+            return (
+                "Here’s a function that takes a sequence of numbers. Check the order of operations against your requirements.",
+                result.text,
+            )
+        return self.neural().propose(prompt)
+
+    def generate(self, prompt, name=None):
+        self.ocr_text = None
+        if name and self.ws.snapshot(name) is not None:
+            raise ValueError(
+                f"{name} exists. Use /fix, /append or /replace to preserve surrounding code."
+            )
+        note, code = self.respond(prompt)
+        if code is None:
+            say(note)
+            if name:
+                say("No file was written.")
+            return
+        self.focus = ""
+        self.last_code = code
+        if not self.interactive:
+            note = note.replace(" Ask “why” for a short walkthrough.", "")
+        say(note)
+        if name:
+            self.save(name, code.rstrip() + "\n", None)
+        else:
+            say("\n" + code + "\n")
+            if self.interactive:
+                say("Use /save FILE to review a file change.")
+
+    def file_command(self, cmd, rest):
+        name, arg = unpack(rest)
+        if cmd not in ("/read", "/new", "/fix") and arg:
+            raise ValueError("Please quote a file path that contains spaces.")
+        if cmd == "/new":
+            if not arg:
+                raise ValueError("Use /new FILE followed by a description of the Python code.")
+            self.generate(arg, name)
+        elif cmd == "/read":
+            self.show(name, arg)
+        elif cmd == "/explain":
+            say(explain(self.ws.read(name), name))
+            self.focus = name
+        else:
+            before = self.ws.snapshot(name)
+            if cmd == "/fix":
+                if before is None or not name.lower().endswith(".py"):
+                    raise ValueError("Choose an existing Python file with /fix FILE [function].")
+                note, text = repair(
+                    self.decoder(), decode(before), arg, suggest=self.neural().propose
+                )
+                say(note)
+            elif cmd == "/write":
+                text = typed_text(self.editor)
+            else:
+                content = self.ocr_text if self.ocr_text is not None else self.last_code
+                if not content:
+                    raise ValueError("Generate code or attach an image with Alt+V before saving.")
+                if before is not None and cmd == "/save":
+                    raise ValueError("That file exists. Use /append, /fix or /write to edit it.")
+                prefix = decode(before or b"")
+                if prefix:
+                    prefix += "\n" if prefix.endswith("\n") else "\n\n"
+                text = prefix + content.rstrip("\n") + "\n"
+            self.save(name, text, before)
+
+    def read_images(self, sources, question=""):
+        # Recognized text is data only. Never send it to the command router.
+        self.last_code = self.focus = ""
+        self.program = None
+        self.ocr_text = None
+        self.pending_api = False
+        results = []
+        for i, source in enumerate(sources, 1):
+            try:
+                results.append(
+                    recognize(source) if isinstance(source, bytes) else extract(self.ws, source)
+                )
+            except (ValueError, OSError) as exc:
+                if len(sources) == 1:
+                    raise
+                say(f"Image {i}: {exc}")
+        if not results:
+            return
+        text = "\n\n".join(results)
+        self.ocr_text = text
+        if self.interactive:
+            say("Here’s the text I found. Check punctuation and spacing before using it.\n")
+        say(text)
+        if self.interactive:
+            say("\nUse /save notes.txt to preview a new file.")
+        if re.search(r"\b(fix|debug|repair)\b", question, re.I):
+            try:
+                note, code = self.neural().propose("fix: " + text)
+            except ValueError as exc:
+                say(f"I couldn't suggest a fix. {exc}")
+            else:
+                say(f"\n{note}\n{code or ''}\n\n/save still saves the extracted text.")
+        elif re.search(r"\bexplain\b", question, re.I):
+            say(explain(text))
+
+    def route(self, request):
+        line = request.strip()
+        if not line:
+            return
+        low = line.lower().rstrip("?.!")
+        if low in ("exit", "quit", "/quit", "/exit"):
+            return False
+        if low in ("/help", "help"):
+            say(HELP)
+            return
+        if low.startswith("/raw ") or low == "/raw":
+            self.raw(line.partition(" ")[2])
+            return
+        if low.startswith("/related ") or low == "/related":
+            say(self.neural().related(line.partition(" ")[2]))
+            return
+        if self.raw_mode and not line.startswith("/"):
+            self.raw(line)
+            return
+        if low in (
+            "why",
+            "explain",
+            "explain it",
+            "explain this",
+            "what does it do",
+            "explain this code",
+            "/explain",
+        ):
+            if self.focus:
+                say(explain(self.ws.read(self.focus), self.focus))
+            elif self.last_code:
+                say(explain(self.last_code))
+            else:
+                say("Read a file with /read FILE or ask me to generate code first.")
+            return
+        if low in ("how do i run it", "how to run it", "how do i run this", "run it"):
+            if "FastAPI(" in self.last_code:
+                name = Path(self.focus or "main.py")
+                say(
+                    f"Save the app as {name.name}. From its folder install fastapi, uvicorn and email-validator, then use "
+                    f"python -m uvicorn {name.stem}:app and visit http://127.0.0.1:8000/docs. Keep this demo local."
+                )
+            else:
+                say(
+                    "Review the code first, then call the function in a test with sample inputs. I don’t execute project files."
+                )
+            return
+        image_request = re.fullmatch(
+            r"(?:please )?(?:extract|read|copy) (?:the )?text (?:from|in) (.+)", line, re.I
+        )
+        if image_request:
+            self.read_images([image_request[1].strip('"')])
+            return
+        if low in ("fix it", "fix this", "debug it") and self.focus:
+            line = f'/fix "{self.focus}"'
+        if low in ("list files", "show files", "show me the files"):
+            line = "/files"
+        if not line.startswith("/"):
+            for pattern, replace in ALIASES:
+                match = re.fullmatch(pattern, line, re.I)
+                if match:
+                    if (
+                        replace.startswith(("/explain ", "/read "))
+                        and Path(match[1]).suffix.lower() not in EXTENSIONS
+                    ):
+                        continue
+                    line = match.expand(replace).strip()
+                    break
+        cmd, _, rest = line.partition(" ")
+        cmd = cmd.lower()
+        rest = rest.strip()
+        if cmd == "/examples":
+            say(EXAMPLES)
+        elif cmd == "/docs":
+            say(reference(rest))
+        elif cmd == "/files":
+            names = list(islice(self.ws.files(rest.strip('"') or ".", images=SIGNATURES), 101))
+            say("\n".join(names[:100]) if names else "I didn’t find any supported files here.")
+            if len(names) > 100:
+                say("Showing 100 files. Use /files FOLDER to narrow the list.")
+        elif cmd == "/find":
+            self.search(rest)
+        elif cmd == "/undo":
+            say(self.ws.undo(self.approve))
+            self.focus = ""
+        elif cmd == "/replace":
+            parts = shlex.split(rest)
+            if len(parts) != 3 or not parts[1]:
+                raise ValueError('Use /replace FILE "old text" "new text". Use / for folders.')
+            name, old, new = parts
+            before = self.ws.snapshot(name)
+            text = decode(before or b"")
+            if text.count(old) != 1:
+                raise ValueError(
+                    "The old text must occur exactly once. Use /find to choose a unique phrase."
+                )
+            self.save(name, text.replace(old, new, 1), before)
+        elif cmd in ("/new", "/read", "/fix", "/explain", "/append", "/save", "/write"):
+            self.file_command(cmd, rest)
+        elif cmd.startswith("/"):
+            raise ValueError("I don’t recognize that command. Try /help.")
+        else:
+            self.generate(line)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="CodeSeed | local Python coding assistant")
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument(
+        "--raw", action="store_true", help="send prompts directly to the 6-layer Transformer"
+    )
+    parser.add_argument("--root", type=Path, help="project folder (default: current directory)")
+    parser.add_argument(
+        "--ocr", type=Path, metavar="IMAGE", help="print text from one local image and exit"
+    )
+    parser.add_argument(
+        "prompt", nargs="*", help="one request, or omit to start an interactive session"
+    )
+    opts = parser.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    try:
+        if opts.ocr is not None:
+            if opts.prompt:
+                parser.error("Use --ocr with an image path only.")
+            image = opts.ocr.expanduser()
+            if opts.root is None:
+                root, name = image.parent, image.name
+            else:
+                root, name = opts.root, str(image)
+            say(extract(Workspace(root), name))
+            return 0
+        session = Session(opts.root or Path.cwd(), interactive=not opts.prompt)
+        session.raw_mode = opts.raw
+        if opts.raw and opts.prompt:
+            session.raw(" ".join(opts.prompt))
+            return 0
+    except (OSError, ValueError) as err:
+        parser.error(str(err))
+    if not opts.prompt:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            from .editor import Editor
+
+            session.editor = Editor()
+        say(
+            f"CodeSeed {__version__}  /  {'raw Transformer' if opts.raw else 'local Python assistant'}\nProject: {session.ws.root}\n"
+            "Alt+V attaches an image. Ctrl+V pastes text. Try /help for more."
+        )
+    while True:
+        try:
+            if session.editor:
+                line, images = session.editor.read()
+                if images:
+                    session.read_images(images, line)
+                    continue
+            else:
+                line = " ".join(opts.prompt) if opts.prompt else input("\nYou > ")
+            if session.route(line) is False:
+                break
+        except (KeyboardInterrupt, EOFError):
+            say("\nSession closed.")
+            break
+        except (ValueError, OSError, RecursionError) as err:
+            say(str(err))
+            if opts.prompt:
+                return 1
+        if opts.prompt:
+            break
+    return 0

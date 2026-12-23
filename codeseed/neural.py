@@ -1,0 +1,191 @@
+"""Native causal language-model inference. The raw path uses only tokens, weights and input."""
+
+import hashlib
+import io
+import math
+from dataclasses import dataclass
+from functools import lru_cache
+from importlib.resources import files
+from pathlib import Path
+
+import torch
+from tokenizers import Tokenizer
+
+from .transformer import BOS, CONTEXT, EOS, SEP, Transformer
+
+
+@dataclass(frozen=True)
+class Completion:
+    text: str
+    ended: bool
+    nll: float
+    tokens: int
+
+
+def load_weights(checkpoint=None):
+    path = Path(checkpoint) if checkpoint else files("codeseed") / "transformer.pt"
+    bpe = (path.parent / "bpe.json").read_bytes()
+    data = torch.load(io.BytesIO(path.read_bytes()), map_location="cpu", weights_only=True)
+    if hashlib.sha256(bpe).hexdigest() != data["bpe_hash"]:
+        raise ValueError("This tokenizer does not match the model checkpoint.")
+    tok = Tokenizer.from_str(bpe.decode("utf8"))
+    if tok.get_vocab_size() != data["vocab"]:
+        raise ValueError("Vocabulary size mismatch.")
+    net = Transformer(data["vocab"])
+    net.load_state_dict(data["weights"])
+    return net.eval(), tok
+
+
+class Neural:
+    def __init__(self, checkpoint=None):
+        torch.set_num_threads(min(4, torch.get_num_threads()))
+        self.net, self.tok = load_weights(checkpoint)
+        self._index = None
+
+    def prefix(self, prompt):
+        ids = self.tok.encode(prompt.strip()).ids
+        if not ids or min(ids) < 4:
+            raise ValueError("Enter a nonempty request without internal model markers.")
+        if len(ids) > 156:
+            raise ValueError(
+                f"This request has {len(ids)} subword tokens. Please isolate a smaller example (up to 156)."
+            )
+        return [BOS, *ids, SEP]
+
+    @torch.inference_mode()
+    def generate(self, prompt, limit=160):
+        ids = self.prefix(prompt)
+        generated = []
+        losses = []
+        cache = None
+        ended = False
+        for _ in range(min(limit, CONTEXT - len(ids) + 1)):
+            logits, cache = self.net.step(torch.tensor([ids]), cache)
+            token = int(logits[0].argmax())
+            losses.append(-float(logits[0].log_softmax(0)[token]))
+            if token < 4:
+                ended = token == EOS
+                break
+            generated.append(token)
+            ids = [token]
+        return Completion(
+            self.tok.decode(generated),
+            ended,
+            sum(losses) / len(losses) if losses else math.inf,
+            len(generated),
+        )
+
+    @staticmethod
+    @lru_cache(maxsize=1)
+    def reference_index():
+        from .references import References
+
+        return References()
+
+    def search(self, prompt, count=3):
+        if self._index is None:
+            self._index = self.reference_index()
+        return self._index.search(prompt, count)
+
+    def related(self, prompt):
+        from .references import describe
+
+        if not prompt.strip():
+            raise ValueError("Type a description after /related.")
+        matches = self.search(prompt)
+        if not matches:
+            return "No matching examples in the training corpus."
+        return "\n\n".join(describe(r) for score, r in matches)
+
+    def prefers_code(self, prompt):
+        """Check a competing code hypothesis before a specialist takes over."""
+        hits = self.search(prompt, 1)
+        if not hits:
+            return False
+        strength, candidate = hits[0]
+        if candidate["kind"] not in ("function", "repair") or strength < 0.4:
+            return False
+        try:
+            return self.likelihoods(prompt, [candidate["answer"]])[0] < 0.65
+        except ValueError:
+            return False
+
+    @torch.inference_mode()
+    def likelihoods(self, prompt, alternatives):
+        """Teacher-forced average surprisal, with extra weight on the first choices."""
+        prefix = self.prefix(prompt)
+        sequences = []
+        for answer in alternatives:
+            ids = self.tok.encode(answer).ids + [EOS]
+            sequences.append((prefix + ids)[:CONTEXT])
+        width = max(map(len, sequences))
+        ids = torch.tensor([row + [0] * (width - len(row)) for row in sequences])
+        selected = (ids[:, 1:] != 0) & (torch.arange(width - 1)[None, :] >= len(prefix) - 1)
+        logits = self.net(ids[:, :-1], selected)
+        losses = torch.nn.functional.cross_entropy(logits, ids[:, 1:][selected], reduction="none")
+        parts = losses.split(selected.sum(1).tolist())
+        return [float(0.5 * p.mean() + 0.5 * p[:8].mean()) for p in parts]
+
+    def propose(self, prompt):
+        """Always decode first. Use related evidence to check the generated answer."""
+        from .references import describe
+        from .skills import parse_python
+
+        generated = self.generate(prompt)
+        answer = generated.text.strip()
+        valid = generated.ended and bool(answer)
+        if valid:
+            try:
+                valid = bool(parse_python(answer).body)
+            except ValueError:
+                valid = False
+        hits = self.search(prompt, 8)
+        if not hits:
+            return (
+                "I could not connect that request to the Python tasks I know. Can you include an example input and the expected result?",
+                None,
+            )
+        strength, first = hits[0]
+        options = [(s, r) for s, r in hits if r["project"] == "CodeSeed" and s >= 0.28]
+        if options:
+            losses = self.likelihoods(prompt, [r["answer"] for _, r in options])
+            # A lexical match proposes a candidate. The actual model scores the
+            # code conditioned on this request, even when it was retrieved.
+            ranked = [(s - 0.12 * min(nll, 3), s, r, nll) for (s, r), nll in zip(options, losses)]
+            _, score, record, nll = max(ranked, key=lambda item: item[0])
+            if answer == record["answer"].strip() and valid:
+                return (
+                    "The Transformer generated this Python draft. Review it before running.",
+                    answer,
+                )
+            if score >= 0.4 and nll < 1.7:
+                # Try the closest wording through the same network. Do not paste
+                # the stored answer when the network cannot reproduce it.
+                retry = self.generate(record["title"])
+                if retry.ended and retry.text.strip() == record["answer"].strip():
+                    try:
+                        parse_python(retry.text)
+                    except ValueError:
+                        return (
+                            "The model generated a fragment. Check the surrounding code before using it.\n\n"
+                            + retry.text,
+                            None,
+                        )
+                    return (
+                        f"I interpreted your request as “{record['title']}”. Check the generated code against your input.",
+                        retry.text,
+                    )
+        if valid and generated.nll < 0.15 and strength >= 0.30:
+            return (
+                "This is an unverified Transformer draft. Check that the function matches your request.",
+                answer,
+            )
+        if first["project"] != "CodeSeed" and strength >= 0.51:
+            return (
+                "I found a related project example. It may need other parts of that project.\n\n"
+                + describe(first),
+                None,
+            )
+        return "I could not verify a complete answer. A related topic is “" + first[
+            "title"
+        ] + "”. Can you share a small input and your expected output?", None

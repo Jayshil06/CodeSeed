@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.bin binary
+*.pt binary
+*.pyz binary
+*.whl binary
+*.pdf binary
+# This file is byte-verified when loading the model
+codeseed/bpe.json -text

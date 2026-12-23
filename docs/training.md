@@ -1,0 +1,72 @@
+# Training and evaluation
+
+Training is optional. The first public release ships the trained decoder and tokenizer. The two smaller models that support the assisted interface are included as frozen inference assets. These instructions rebuild the six-layer Transformer.
+
+## Prepare the data
+
+Use Python 3.13 in a virtual environment, Git and a separate working clone. The following steps create local files under `data/` and `repos/`. The original project histories are fetched from GitHub, so this step needs network access and disk space. There is no need to supply credentials for the public repositories.
+
+```sh
+python -m pip install -r requirements.txt
+python training/prepare.py
+python training/restore.py
+python training/mine.py
+```
+
+The preparation script creates 34,813 local exercises and refuses to overwrite an existing file. The restore script fetches bare histories pinned by [the manifest](../data/projects.json). The miner reads Git objects and parses Python source without running project code. It derives examples from functions and from commits whose subjects suggest a bug fix. Some are maintenance changes. Sources are split by file, changes by commit, with duplicate normalized targets removed. Revisions of related code can still appear in different splits.
+
+The original run used 6,401 functions and 9,013 change hunks for training, 1,145 examples for validation and 749 for testing. The training scripts use local CPU resources. The byte-pair tokenizer starts with byte coverage and learns merges from training data. The decoder has six causal attention blocks, 8 heads, width 256, feed-forward width 1,024, and tied input and output embeddings. Training used windows of up to 160 prediction positions, within 256 positional slots. The optimization loop uses AdamW, learning-rate warmup and gradient clipping.
+
+## Reproduction
+
+Run from the source directory in a fresh copy. Use fresh output directories or the trainer will refuse to overwrite existing checkpoints. The code is CPU-only. The first three epochs initialize a new network from scratch. The last two continue this local model.
+
+```text
+python training/train.py --run runs/base --epochs 3 --pretrain 1 --context 160 --batch 1664 --threads 7 --local 18500 --replay 2200
+python training/adapt.py
+python training/train.py --run runs/focus --start runs/base/epoch3.pt --extra data/adaptation.jsonl --epochs 2 --pretrain 0 --threads 7 --batch 1664 --context 160 --local 4000 --replay 900 --lr 0.00065
+python training/memory.py
+python build.py runs/focus/epoch2.pt --out candidate.pyz
+python candidate.pyz --raw "implement binary search"
+```
+
+The build also refreshes the model in the codeseed source folder. The shipped decoder is in codeseed/transformer.pt alongside bpe.json. The tokenizer and floating point values can differ across environments.
+
+## Train on your examples
+
+Put one JSON object per line in a UTF-8 file. Use plain Python source for the answer and keep new test prompts separate.
+
+```json
+{"prompt":"how do I triple n","answer":"n * 3"}
+{"prompt":"count all missing entries in values","answer":"sum(x is None for x in values)"}
+```
+
+To continue the included checkpoint with personal.jsonl as the additional instruction set, try the following in a working copy. Use many varied high-quality examples and compare the results with the unmodified checkpoint. This starts a new optimizer and keeps the same tokenizer. To train from scratch, omit --start and include at least one pretraining pass and one instruction pass. A tiny number of examples may have little effect.
+
+```text
+python training/train.py --run runs/personal --start codeseed/transformer.pt --extra personal.jsonl --pretrain 0 --epochs 2 --lr 0.0003
+python build.py runs/personal/epoch2.pt --out personal.pyz
+python personal.pyz --raw "how do I triple n"
+```
+
+## Evaluation commands
+
+Install fastapi, httpx and email-validator to include the HTTP tests. The integration suite runs the reviewed student sample against a temporary database. It never executes arbitrary model output.
+
+```text
+python -m unittest -q test_cli test_language test_transformer test_paste test_ocr test_release
+python training/compare.py --mode raw --out raw-results.json
+python training/compare.py --mode cli --out assisted-results.json
+python training/score.py codeseed/transformer.pt --split test --out project-scores.json
+python training/rephrase.py codeseed/transformer.pt --out familiar-projects.json
+python training/free_run.py codeseed/transformer.pt --out new-project-targets.json
+```
+
+
+## Interpret the results
+
+The 30-prompt development set uses new wording for familiar solutions. The raw network matched 21 Python syntax trees and the assisted CLI matched 28. On different wording of known project examples, raw generation matched 7 of 25 functions and 15 of 25 changed lines exactly. In a separate free-generation check involving withheld targets, it matched 0 of 25 functions and 0 of 25 complete change hunks. An exact match can reject valid alternatives. Token prediction scores use earlier correct tokens and cannot measure the fraction of bugs solved.
+
+## Keep private work local
+
+The example index and inference weights are tracked release assets. Rebuilding them changes those files. Git ignore patterns do not protect changes to tracked files. Use a separate private clone for personal training. Inspect `git status` and `git diff --cached --stat` before sharing a commit. Do not commit private prompts, logs, checkpoints or compiled distributions.
