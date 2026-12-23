@@ -43,7 +43,7 @@ The install downloads PyTorch, so it can take a few minutes.
 codeseed --root samples
 ```
 
-The first start downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed) (about 47 MB). After that, CodeSeed works offline.
+The first start downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) (about 47 MB). After that, CodeSeed works offline.
 
 To use it on your own code, open your project folder in the same terminal and run `codeseed`. In a new terminal, activate `.venv` again first.
 

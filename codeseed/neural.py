@@ -11,7 +11,7 @@ import torch
 from tokenizers import Tokenizer
 
 from .assets import asset
-from .transformer import BOS, CONTEXT, EOS, SEP, Transformer
+from .transformer import BOS, EOS, SEP, Transformer
 
 
 @dataclass(frozen=True)
@@ -31,7 +31,7 @@ def load_weights(checkpoint=None):
     tok = Tokenizer.from_str(bpe.decode("utf8"))
     if tok.get_vocab_size() != data["vocab"]:
         raise ValueError("Vocabulary size mismatch.")
-    net = Transformer(data["vocab"])
+    net = Transformer(data["vocab"], **data.get("config", {}), dropout=0)
     net.load_state_dict(data["weights"])
     return net.eval(), tok
 
@@ -46,9 +46,11 @@ class Neural:
         ids = self.tok.encode(prompt.strip()).ids
         if not ids or min(ids) < 4:
             raise ValueError("Enter a nonempty request without internal model markers.")
-        if len(ids) > 156:
+        # Leave room for an answer of at least 100 tokens.
+        room = max(self.net.context // 2, self.net.context - 100)
+        if len(ids) > room:
             raise ValueError(
-                f"This request has {len(ids)} subword tokens. Please isolate a smaller example (up to 156)."
+                f"This request has {len(ids)} subword tokens. Please isolate a smaller example (up to {room})."
             )
         return [BOS, *ids, SEP]
 
@@ -59,7 +61,7 @@ class Neural:
         losses = []
         cache = None
         ended = False
-        for _ in range(min(limit, CONTEXT - len(ids) + 1)):
+        for _ in range(min(limit, self.net.context - len(ids) + 1)):
             logits, cache = self.net.step(torch.tensor([ids]), cache)
             token = int(logits[0].argmax())
             losses.append(-float(logits[0].log_softmax(0)[token]))
@@ -117,7 +119,7 @@ class Neural:
         sequences = []
         for answer in alternatives:
             ids = self.tok.encode(answer).ids + [EOS]
-            sequences.append((prefix + ids)[:CONTEXT])
+            sequences.append((prefix + ids)[: self.net.context])
         width = max(map(len, sequences))
         ids = torch.tensor([row + [0] * (width - len(row)) for row in sequences])
         selected = (ids[:, 1:] != 0) & (torch.arange(width - 1)[None, :] >= len(prefix) - 1)

@@ -4,7 +4,7 @@ import os
 from importlib.resources import files
 from pathlib import Path
 
-MODEL = "jayshil06/CodeSeed"
+MODEL = "jayshil06/CodeSeed-1"
 # An exact commit, so a new model upload never changes an installed CLI.
 REVISION = "83d94c63481889f4544e3f2815187b242eeda11d"
 NAMES = (

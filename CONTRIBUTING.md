@@ -29,7 +29,7 @@ Two checks need the reconstructed training corpus. They can be skipped on a clea
 
 ## Submit your pull request
 
-Review the diff and stage only the files you intended to change. Keep credentials, private prompts, screenshots and local training data out of the commit. Model files are published on [Hugging Face](https://huggingface.co/jayshil06/CodeSeed), so do not commit them here.
+Review the diff and stage only the files you intended to change. Keep credentials, private prompts, screenshots and local training data out of the commit. Model files are published on [Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1), so do not commit them here.
 
 Use a Conventional Commit message such as `fix(cli): preserve indentation when pasting code`. For the example branch above, the final steps look like this.
 
