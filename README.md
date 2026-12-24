@@ -74,7 +74,7 @@ Run `pip uninstall codeseed`, or `npm uninstall -g codeseed-cli` and then delete
 
 ## Good to know
 
-CodeSeed 1.1 is an experimental model for small coding tasks. Python answers are checked before you see them. In the other languages the model writes code in the right style, but its logic is often wrong, so CodeSeed only shows those drafts through `/raw`. Keep requests short and check every answer before you use it. The [training guide](https://github.com/Jayshil06/CodeSeed/blob/main/docs/training.md) covers how the model works, its test scores and how to train it on your own examples.
+CodeSeed 1.1 is an experimental model for small coding tasks. Python answers are checked before you see them. In the other languages the model writes code in the right style, but its logic is often wrong. CodeSeed shows those drafts only when the model is very confident, which is rare; `/raw` shows every draft, unchecked. Keep requests short and check every answer before you use it. The [training guide](https://github.com/Jayshil06/CodeSeed/blob/main/docs/training.md) covers how the model works, its test scores and how to train it on your own examples.
 
 ## Contributing
 

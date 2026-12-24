@@ -30,7 +30,7 @@ CodeSeed 1.1 is a small coding model for the [CodeSeed](https://github.com/Jaysh
 
 ## Languages
 
-Python is the main language. JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP and shell scripts are experimental: the model writes them in the right style, but their logic is often wrong, so the CLI only shows those drafts through `/raw`. Requests are written in English.
+Python is the main language. JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP and shell scripts are experimental: the model writes them in the right style, but their logic is often wrong, so the CLI shows those drafts only when the model is very confident, which is rare. `/raw` shows every draft, unchecked. Requests are written in English.
 
 ## Use it
 
