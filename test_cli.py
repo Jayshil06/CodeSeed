@@ -369,6 +369,15 @@ class CLITests(unittest.TestCase):
                 assets.asset("config.json")
             self.assertIs(fetch.call_args.kwargs["token"], False)
 
+    def test_missing_pytorch_and_local_files_are_explained(self):
+        with patch.dict("sys.modules", {"codeseed.neural": None}):
+            with self.assertRaisesRegex(ValueError, "couldn't load PyTorch"):
+                self.session.neural()
+        with patch.object(assets, "local", side_effect=lambda name: name == "transformer.pt" or None):
+            self.assertEqual(assets.label(), "CodeSeed 1.1 (local files)")
+        with patch.object(assets, "local", return_value=None):
+            self.assertEqual(assets.label(), "CodeSeed 1.1")
+
     def test_failed_download_is_not_retried(self):
         with (
             patch("huggingface_hub.hf_hub_download", side_effect=OSError("offline")) as fetch,

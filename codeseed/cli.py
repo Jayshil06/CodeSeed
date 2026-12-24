@@ -105,7 +105,7 @@ def main(argv=None):
 
             session.editor = Editor(Suggest(COMMANDS, session.ws.files))
         mode = "Raw Transformer" if opts.raw else "Local coding assistant"
-        ui.banner(__version__, mode, session.ws.root, assets.MODELS[assets.selected][0])
+        ui.banner(__version__, mode, session.ws.root, assets.label())
     stop = prepare_model(opts)
     if stop is not None:
         return stop

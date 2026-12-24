@@ -115,6 +115,11 @@ class Session:
             previous = signal.signal(signal.SIGINT, lambda *_: pressed.append(True))
             try:
                 from .neural import Neural
+            except ImportError as exc:
+                raise ValueError(
+                    f"CodeSeed couldn't load PyTorch or tokenizers ({exc}). "
+                    "Reinstall CodeSeed, for example with pip install --force-reinstall codeseed."
+                ) from exc
             finally:
                 signal.signal(signal.SIGINT, previous)
             if pressed:
@@ -149,6 +154,7 @@ class Session:
             return
         for key, (title, *_) in assets.MODELS.items():
             width = max(map(len, assets.MODELS)) + 2
+            title = assets.label() if key == assets.selected else title
             ui.paint(("leaf", f"{'●' if key == assets.selected else '○'} {key:<{width}}"), ("", title))
         say("Choose one with /model NAME.")
 
@@ -282,9 +288,7 @@ class Session:
                 if before is None or not name.lower().endswith(".py"):
                     raise ValueError("Choose an existing Python file with /fix FILE [function].")
                 with ui.working("Looking for a repair"):
-                    note, text = repair(
-                        self.decoder(), decode(before), arg, suggest=self.neural().propose
-                    )
+                    note, text = repair(decode(before), arg, self.neural().propose)
                 say(note, ui.ICON)
             elif cmd == "/write":
                 text = typed_text(self.editor)

@@ -230,41 +230,7 @@ def check_support(pieces):
         )
 
 
-def make_answer(model, prompt):
-    pieces = model.tokens(prompt)
-    if not pieces:
-        raise ValueError("What would you like me to build or debug?")
-    check_support(pieces)
-    answer = model.generate(prompt)
-    if "import sqlite3" in answer or 'RESOURCE = "' in answer:
-        raise ValueError(
-            "I could not identify a complete API request. What records should it manage?"
-        )
-    unknown = list(dict.fromkeys(t for t in pieces if t not in model.indices))
-    note = (
-        ("I may have missed these words or names: " + ", ".join(unknown[:6]) + ". ")
-        if unknown
-        else ""
-    )
-    if not answer.strip() or answer[0].isspace():
-        raise ValueError("I couldn't generate a complete answer. Try a more specific Python task.")
-    comment = next(
-        (s.strip()[1:].strip() for s in answer.splitlines() if s.strip().startswith("#")), None
-    )
-    if comment:
-        note += comment.rstrip(".") + "."
-    elif "  #" in answer:
-        note += answer.split("  #", 1)[1].strip().rstrip(".") + "."
-    elif answer.startswith(("def ", "class ", "async def ")):
-        note += "Here’s a Python implementation. Ask “why” for a short walkthrough."
-    else:
-        note += "Try this Python snippet."
-    body = answer.split("  #")[0] if "\n" not in answer else answer
-    parse_python(body + ("\n    pass" if body.endswith(":") else ""))
-    return note, answer
-
-
-def repair(model, source, target="", suggest=None):
+def repair(source, target, suggest):
     # Scope replacements to a single top-level definition when the file is valid.
     try:
         tree = ast.parse(source)
@@ -298,7 +264,7 @@ def repair(model, source, target="", suggest=None):
     fragment = "".join(lines[start:end]).rstrip()
     if not fragment:
         raise ValueError("This file is empty. Try /new with a new filename.")
-    note, code = suggest("fix: " + fragment) if suggest else make_answer(model, "fix: " + fragment)
+    note, code = suggest("fix: " + fragment)
     if not code:
         raise ValueError(note)
     patch = parse_python(code)

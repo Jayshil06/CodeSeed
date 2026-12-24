@@ -30,6 +30,12 @@ def local(name):
     return path if path.is_file() else None
 
 
+def label():
+    """The selected model's name, marked when files in the package folder replace the published ones."""
+    name = MODELS[selected][0]
+    return f"{name} (local files)" if any(map(local, NAMES)) else name
+
+
 def hub():
     """Load the download library without its progress bars and cache warnings."""
     os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
