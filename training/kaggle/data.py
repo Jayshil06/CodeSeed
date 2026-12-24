@@ -25,7 +25,7 @@ from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from codeseed.skills import check_safety  # noqa: E402
+from codeseed.safety import EMAIL, SECRET, check_safety  # noqa: E402
 
 PAD, BOS, SEP, EOS = range(4)
 SPECIAL = ["<|pad|>", "<|start|>", "<|reply|>", "<|end|>"]
@@ -58,12 +58,6 @@ COMMITS = {
     "Shell": "shell",
 }
 LICENSES = {"mit", "apache-2.0", "bsd-3-clause", "bsd-2-clause", "isc", "cc0-1.0", "unlicense"}
-SECRET = re.compile(
-    r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[a-z0-9]{24,}|github_pat_|AKIA[A-Z0-9]{16}|"
-    r"sk-[a-z0-9_-]{24,}|xox[bpa]-[a-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|"
-    r"(?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*['\"][^'\"\s]{8,}"
-)
-EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 FENCE = re.compile(r"```[a-zA-Z0-9+#]*\n(.*?)```", re.S)
 BYTES_PER_TOKEN = 3.2
 

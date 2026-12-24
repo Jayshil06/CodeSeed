@@ -4,7 +4,6 @@ import hashlib
 import io
 import math
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 
 import torch
@@ -104,11 +103,10 @@ class Neural:
         )
 
     @staticmethod
-    @lru_cache(maxsize=1)
     def reference_index():
-        from .references import References
+        from .references import index
 
-        return References()
+        return index()
 
     def search(self, prompt, count=3):
         if self._index is None:

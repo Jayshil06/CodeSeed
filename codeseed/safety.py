@@ -1,6 +1,14 @@
-"""Decline requests for clearly harmful code. Defensive and ordinary requests pass."""
+"""Decline clearly harmful requests and spot credentials. Defensive and ordinary requests pass."""
 
 import re
+
+# Credentials and e-mail addresses, filtered alike in training data and retrieved references.
+SECRET = re.compile(
+    r"(?i)-----BEGIN [A-Z ]*PRIVATE KEY|gh[pousr]_[a-z0-9]{24,}|github_pat_|AKIA[A-Z0-9]{16}|"
+    r"sk-[a-z0-9_-]{24,}|xox[bpa]-[a-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|"
+    r"(?:password|passwd|secret|api[_-]?key|access[_-]?token)\s*[:=]\s*['\"][^'\"\s]{8,}"
+)
+EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 
 # Match a harmful action with its target. Single words would also block defensive work.
 _GAP = (

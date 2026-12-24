@@ -5,6 +5,7 @@ import json
 import math
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
 
 from .assets import asset
 
@@ -15,12 +16,17 @@ def terms(s):
     return re.findall(r"[a-z]+|[0-9]+|==|!=|>=|<=|//|\+\+|[-+*/=<>%]", s.casefold())
 
 
+def link(r):
+    """The upstream commit of a project fix, or the file and line of a project function."""
+    if r["kind"] == "fix":
+        return r["url"] + "/commit/" + r["ref"]
+    return f"{r['url']}/blob/{r['ref']}/{r['file']}#L{r['line']}"
+
+
 def describe(r):
     if r["project"] == "CodeSeed":
         return "CodeSeed exercise | " + r["title"] + "\n" + r["answer"]
-    url = r["url"]
     if r["kind"] == "fix":
-        link = url + "/commit/" + r["ref"]
         diff = difflib.unified_diff(
             r["description"].splitlines(),
             r["answer"].splitlines(),
@@ -30,9 +36,8 @@ def describe(r):
         )
         excerpt = "\n".join(diff)
     else:
-        link = f"{url}/blob/{r['ref']}/{r['file']}#L{r['line']}"
         excerpt = r["answer"]
-    return f"{r['project']} | {r['title']}\n{r['file']} | {link}\n{excerpt}"
+    return f"{r['project']} | {r['title']}\n{r['file']} | {link(r)}\n{excerpt}"
 
 
 class References:
@@ -95,3 +100,9 @@ class References:
             if len(result) == count:
                 break
         return result
+
+
+@lru_cache(maxsize=1)
+def index():
+    """The example index, built once per process and shared by the model and the tools."""
+    return References()
