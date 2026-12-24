@@ -95,6 +95,17 @@ def unpack(value):
     return match[1] or match[2], (match[3] or "").strip()
 
 
+def consent(model):
+    """Ask before the one-time model download. Anything but yes declines."""
+    say(f"{model} isn't installed yet. It's about 245 MB and runs on your computer. Cloud plans are coming soon.", ui.ICON)
+    try:
+        reply = input(f"Do you want to install {model} from Hugging Face? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+    return reply.strip().lower() in ("y", "yes")
+
+
 def joined(before, content):
     """The file's text with content added at the end, after a blank line."""
     prefix = decode(before or b"")
@@ -608,6 +619,10 @@ def main():
         mode = "Raw Transformer" if opts.raw else "Local coding assistant"
         ui.banner(__version__, mode, session.ws.root, assets.MODELS[assets.selected][0])
     if not assets.ready():
+        model = assets.MODELS[assets.selected][0]
+        if not consent(model):
+            say(f"{model} was not installed. Run codeseed again when you want to install it.", "•")
+            return 1
         print("Downloading the model files, about 245 MB. This happens once.", file=sys.stderr)
         try:
             with ui.working("Downloading the model"):

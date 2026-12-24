@@ -362,11 +362,23 @@ class CLITests(unittest.TestCase):
             patch.object(assets, "ready", return_value=False),
             patch.object(assets, "download", side_effect=ValueError("No connection")),
         ):
-            code, out, err = self.run_main("/read a.py")
+            code, out, err = self.run_main("/read a.py", return_value="y")
             self.assertEqual(code, 0)
             self.assertIn("x = 1", out)
             self.assertIn("Downloading", err)
-            self.assertIn("No connection", self.run_main(side_effect=["/quit"])[1])
+            self.assertIn("No connection", self.run_main(side_effect=["yes", "/quit"])[1])
+
+    def test_model_download_needs_consent(self):
+        with (
+            patch.object(assets, "ready", return_value=False),
+            patch.object(assets, "download") as download,
+        ):
+            for reply in ({"return_value": "n"}, {"return_value": ""}, {"side_effect": EOFError}):
+                with self.subTest(reply=reply):
+                    code, out, _ = self.run_main("implement binary search", **reply)
+                    self.assertEqual(code, 1)
+                    self.assertIn("CodeSeed 1.1 was not installed", out)
+            download.assert_not_called()
 
     def test_null_device_is_plain(self):
         with open(os.devnull, "w", encoding="utf8") as null, redirect_stdout(null):

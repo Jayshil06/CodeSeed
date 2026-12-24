@@ -26,7 +26,9 @@ Either way PyTorch is installed too, so the first install can take a few minutes
 codeseed
 ```
 
-The first start downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) (about 245 MB). After that, CodeSeed works offline.
+The first start asks before it downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) (about 245 MB). Answer `y` and CodeSeed works offline after that. Answer `n` and nothing is downloaded; CodeSeed asks again the next time you start it.
+
+**Windows says `codeseed` is not recognized?** pip put the command in a Python `Scripts` folder that is not on your PATH. Run `python -m codeseed` instead; it prints the folder to add to PATH. Or install with npm, which sets up the command for you, or with [pipx](https://pipx.pypa.io): `python -m pip install --user pipx`, `python -m pipx ensurepath`, open a new terminal, then `pipx install codeseed`.
 
 To keep PyTorch apart from your other Python projects, install with pip inside a [virtual environment](https://docs.python.org/3/library/venv.html).
 
@@ -58,8 +60,8 @@ CodeSeed shows you each change and asks before saving. It never runs the code it
 | Problem | Fix |
 | --- | --- |
 | PowerShell says running scripts is disabled | Run `Set-ExecutionPolicy -Scope Process RemoteSigned`, then activate again |
-| `codeseed` is not recognized | Open a new terminal, activate your virtual environment if you used one, or run `python -m codeseed` |
-| The model does not download | Check your internet connection and start `codeseed` again |
+| `codeseed` is not recognized | Run `python -m codeseed`, which shows the folder to add to PATH. Or open a new terminal and activate your virtual environment if you used one |
+| The model does not download | Start `codeseed` again, answer `y` when it asks, and check your internet connection |
 | Reading images fails on macOS or Linux | Install Tesseract with English data. On Linux, also install `wl-clipboard` or `xclip` |
 
 ## Good to know
