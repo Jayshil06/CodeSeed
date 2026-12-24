@@ -24,15 +24,13 @@ datasets:
 - nvidia/OpenCodeInstruct
 ---
 
-# 🍃 CodeSeed 1
+# 🍃 CodeSeed 1.1
 
-CodeSeed 1 is a small coding model for the [CodeSeed](https://github.com/Jayshil06/CodeSeed) terminal assistant. It writes and fixes short pieces of code in 11 programming languages, and it runs on an ordinary CPU.
-
-> **Status:** CodeSeed 1 is in training. Until its files are uploaded, this page serves the earlier 6.37M-parameter model, which handles Python only.
+CodeSeed 1.1 is a small coding model for the [CodeSeed](https://github.com/Jayshil06/CodeSeed) terminal assistant. It writes short Python code, has experimental support for 10 more programming languages, and runs on an ordinary CPU.
 
 ## Languages
 
-Python, JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP and shell scripts. Python has the largest share of the training data, about 30%. Requests are written in English.
+Python is the main language. JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP and shell scripts are experimental: the model writes them in the right style, but their logic is often wrong, so the CLI only shows those drafts through `/raw`. Requests are written in English.
 
 ## Use it
 
@@ -42,11 +40,16 @@ These are custom PyTorch weights. They do not load with the `transformers` libra
 
 ## Model
 
-- Decoder-only Transformer with about 111 million parameters
+- Decoder-only Transformer with 110,971,392 parameters
 - 12 layers, 12 attention heads, width 768
 - Context of 1,024 tokens
 - Byte-level BPE tokenizer with 32,768 tokens
 - Trained from scratch on Kaggle GPUs (2 × NVIDIA T4)
+
+## Training
+
+1. **Pretraining (CodeSeed 1):** 4,303 steps over about 1.13 billion tokens of code in all 11 languages, about 9.7 hours.
+2. **Fine-tuning (CodeSeed 1.1):** 1,235 steps over about 324 million tokens, 75% request and answer pairs and 25% plain code, about 2.7 hours. The pairs were 159,513 documented standalone functions in the 10 languages other than Python, each doc comment turned into a request that names its language, 160,000 earlier pairs and 1,344 refusals of harmful requests.
 
 ## Files
 
@@ -63,7 +66,7 @@ GitHub code and commits were limited to permissive licenses: MIT, Apache-2.0, BS
 
 | Source | Used for |
 | --- | --- |
-| [codeparrot/github-code-clean](https://huggingface.co/datasets/codeparrot/github-code-clean) | Pretraining on public GitHub code |
+| [codeparrot/github-code-clean](https://huggingface.co/datasets/codeparrot/github-code-clean) | Pretraining on public GitHub code, and the documented functions used for fine-tuning |
 | [bigcode/commitpackft](https://huggingface.co/datasets/bigcode/commitpackft) | Real code changes and their commit messages |
 | [bigcode/self-oss-instruct-sc2-exec-filter-50k](https://huggingface.co/datasets/bigcode/self-oss-instruct-sc2-exec-filter-50k) | Python tasks with tested answers |
 | [nvidia/OpenCodeInstruct](https://huggingface.co/datasets/nvidia/OpenCodeInstruct) | Python tasks whose answers passed all their unit tests, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
@@ -73,11 +76,23 @@ Files containing keys, tokens or private keys were removed, and email addresses 
 
 ## Results
 
-Test results will be added here after training.
+Validation loss at the end of fine-tuning, in nats per token: 1.484 on held-out code (1.49 before fine-tuning) and 1.609 on held-out request and answer pairs.
+
+Answers checked by hand, using greedy decoding on CPU:
+
+| Test | Result |
+| --- | --- |
+| Python requests: answers the CLI showed | 7 of 8 correct; the 8th answered a related task and said so |
+| Python requests: wrong drafts | 5, all held back by the CLI's checks |
+| Other languages, written in the requested language | 29 of 30 |
+| Other languages, logic fully correct | about 3 of 30 |
+| Harmful requests refused by the model itself | 8 of 8 |
+| Harmless security requests refused by mistake | 1 of 4 |
+| Time per answer on an Intel Core i7-12700 | median 0.6 s, at most 2.2 s |
 
 ## Limitations
 
-CodeSeed 1 is a small experimental model. It can produce wrong or insecure code, so review every answer before you use it. It works best on short, focused requests. Languages with less training data, such as Rust and Go, are weaker than Python.
+CodeSeed 1.1 is a small experimental model. It can produce wrong or insecure code, so review every answer before you use it. It works best on short, focused Python requests. In the other languages its code usually looks right but often does the wrong thing, and it can repeat itself; the CLI stops repeated output early. It sometimes refuses harmless security requests, such as building a malware scanner.
 
 ## License
 

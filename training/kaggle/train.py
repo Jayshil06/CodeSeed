@@ -62,9 +62,7 @@ def batch(data, rng, step, args):
     pretrain, instruct = data["pretrain"], data["instruct"]
     share = 0.0 if step < args.steps * args.instruct_from else args.instruct_share
     n = int(round(args.batch * share))
-    parts = [pretrain.sample(rng, args.batch - n)]
-    if n:
-        parts.append(instruct.sample(rng, n))
+    parts = [w.sample(rng, k) for w, k in ((pretrain, args.batch - n), (instruct, n)) if k]
     x = torch.cat([p[0] for p in parts])
     m = torch.cat([p[1] for p in parts])
     return x[:, :-1], x[:, 1:], m
@@ -88,6 +86,14 @@ def to_cpu(value):
 
 
 def run(rank, args):
+    try:
+        train(rank, args)
+    finally:
+        if torch.distributed.is_initialized():
+            torch.distributed.destroy_process_group()
+
+
+def train(rank, args):
     # Each process owns one TPU chip or GPU and sees different random windows.
     if args.backend == "xla":
         device = xm.xla_device()
@@ -104,8 +110,9 @@ def run(rank, args):
         world, device = 1, torch.device("cpu")
     master = rank == 0
     out = args.out
-    data = {k: Windows(args.data / f"{k}.bin", args.context) for k in ("pretrain", "instruct")}
-    val = {k: Windows(args.data / f"{k}-val.bin", args.context) for k in ("pretrain", "instruct")}
+    files = {"pretrain": "pretrain", "instruct": args.pairs}
+    data = {k: Windows(args.data / f"{v}.bin", args.context) for k, v in files.items()}
+    val = {k: Windows(args.data / f"{v}-val.bin", args.context) for k, v in files.items()}
     bpe = (args.data / "bpe.json").read_bytes()
     vocab = json.loads(bpe)["model"]["vocab"]
     torch.manual_seed(410)
@@ -121,13 +128,15 @@ def run(rank, args):
     )
     step = 0
     resume = next((p for p in (out / "latest.pt", args.resume) if p and p.exists()), None)
-    if resume:
-        state = torch.load(resume, map_location="cpu", weights_only=False)
+    # A run resumes its own checkpoint. Otherwise --init starts from trained weights with a new optimizer.
+    if resume or args.init:
+        state = torch.load(resume or args.init, map_location="cpu", weights_only=False)
         if state["config"] != net.config or state["bpe_hash"] != hashlib.sha256(bpe).hexdigest():
             raise ValueError("The checkpoint does not match this model size or tokenizer.")
         net.load_state_dict(state["weights"])
-        opt.load_state_dict(state["optimizer"])
-        step = state["step"]
+        if resume:
+            opt.load_state_dict(state["optimizer"])
+            step = state["step"]
     cuda = args.backend == "cuda"
     # Older cards such as the T4 only emulate bfloat16, which is slow. They use float16 with scaling.
     native = cuda and torch.cuda.get_device_capability(device)[0] >= 8
@@ -241,7 +250,8 @@ def run(rank, args):
         if args.fit and step - first == args.fit:
             # Size the schedule so it finishes, with its learning rate decayed, before the deadline.
             per_step = largest((now - started) / args.fit)
-            args.steps = min(args.steps, step + int((deadline - now) / per_step * 0.97))
+            # Evaluations and saves come later and cost about 6% more, so leave a margin for them.
+            args.steps = min(args.steps, step + int((deadline - now) / per_step * 0.9))
             log(step=step, seconds_per_step=round(per_step, 3), steps=args.steps)
         late = agree(now > deadline)
         if late or agree(now - saved > args.save_minutes * 60):
@@ -261,6 +271,8 @@ def main():
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--resume", type=Path, help="latest.pt from an earlier session")
+    p.add_argument("--init", type=Path, help="start from these weights, such as a finished transformer.pt")
+    p.add_argument("--pairs", default="instruct", help="request and answer file name, such as tune")
     p.add_argument("--width", type=int, default=768)
     p.add_argument("--depth", type=int, default=12)
     p.add_argument("--heads", type=int, default=12)

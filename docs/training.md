@@ -69,6 +69,15 @@ python training/free_run.py codeseed/transformer.pt --out new-project-targets.js
 
 The 30-prompt development set uses new wording for familiar solutions. The raw network matched 21 Python syntax trees and the assisted CLI matched 28. On different wording of known project examples, raw generation matched 7 of 25 functions and 15 of 25 changed lines exactly. In a separate free-generation check involving withheld targets, it matched 0 of 25 functions and 0 of 25 complete change hunks. An exact match can reject valid alternatives. Token prediction scores use earlier correct tokens and cannot measure the fraction of bugs solved.
 
+## Train CodeSeed 1 on Kaggle
+
+CodeSeed 1 (12 layers, width 768, about 111M parameters) trains on Kaggle GPUs, not on your own computer. The notebook in `training/kaggle/notebook` runs `run.py`, which reads this repository's code from a private Kaggle dataset and continues from its own previous output, listed in `kernel_sources`.
+
+1. **Pretraining.** `training/kaggle/data.py` downloads permissively licensed code and request and answer pairs and writes token files to `data/`. `training/kaggle/train.py` then trains into `run/` until the session limit.
+2. **Fine-tuning.** Once `run/transformer.pt` exists, `training/kaggle/tune_data.py` turns documented functions in the 10 languages other than Python into requests that name their language, adds refusals of harmful requests and keeps a sample of the earlier pairs. `train.py --init` then fine-tunes the model for about three hours into the folder named by `TUNE_NAME` in `run.py`. Change that name to start a new fine-tuning round from the pretrained model.
+
+Upload changed code with `kaggle datasets version -p FOLDER --dir-mode zip`, then start a run with `kaggle kernels push -p training/kaggle/notebook --accelerator NvidiaTeslaT4`. The finished model, CodeSeed 1.1, is `transformer.pt` in that folder, with `run/bpe.json`.
+
 ## Publish a new model
 
 Log in with `hf auth login`, then upload the files you changed.
