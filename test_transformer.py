@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import torch
@@ -14,8 +15,54 @@ from codeseed.assets import asset
 from codeseed.assistant import Session
 from codeseed.neural import Completion, Neural
 from codeseed.references import describe
+from codeseed.transformer import EOS
 
 ROOT = Path(__file__).resolve().parent
+
+
+class _Net:
+    """Emits a fixed token sequence, so generation rules can be tested without a model."""
+
+    context = 400
+
+    def __init__(self, tokens):
+        self.tokens = iter(tokens)
+
+    def step(self, ids, cache=None):
+        logits = torch.full((1, 64), -10.0)
+        logits[0, next(self.tokens)] = 10.0
+        return logits, cache
+
+
+class _Tok:
+    def encode(self, text):
+        return SimpleNamespace(ids=[10, 11])
+
+    def decode(self, ids):
+        return " ".join(map(str, ids))
+
+
+class GenerationRules(unittest.TestCase):
+    def neural(self, tokens):
+        neural = Neural.__new__(Neural)
+        neural.net, neural.tok = _Net(tokens), _Tok()
+        return neural
+
+    def test_repeats(self):
+        # A run of a few tokens, such as 0, 0, 0 in an array, is not a loop.
+        zeros = self.neural([20, 21] * 30 + [EOS]).generate("zeros")
+        self.assertTrue(zeros.ended)
+        self.assertFalse(zeros.repeated)
+        loop = self.neural(list(range(20, 26)) * 20 + [EOS]).generate("loop")
+        self.assertFalse(loop.ended)
+        self.assertTrue(loop.repeated)
+
+    def test_model_refusal_is_not_code(self):
+        refusal = "I can’t help with code that harms people, steals data or breaks into systems."
+        neural = Neural.__new__(Neural)
+        with patch.object(Neural, "generate", return_value=Completion(refusal, True, 0.01, 12)):
+            for lang in ("Python", "Go"):
+                self.assertEqual(neural.propose("write a keylogger", lang), (refusal, None))
 
 
 class DecoderTests(unittest.TestCase):

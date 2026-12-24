@@ -25,6 +25,7 @@ class Completion:
     ended: bool
     nll: float
     tokens: int
+    repeated: bool = False
 
 
 def load_weights(checkpoint=None):
@@ -67,6 +68,7 @@ class Neural:
         cache = None
         ended = False
         seen = Counter()
+        repeated = False
         for _ in range(min(limit, self.net.context - len(ids) + 1)):
             logits, cache = self.net.step(torch.tensor([ids]), cache)
             token = int(logits[0].argmax())
@@ -76,17 +78,21 @@ class Neural:
                 break
             generated.append(token)
             # A small model can loop. The fourth copy of the same 12 tokens ends the answer as incomplete.
+            # A run of a few tokens, such as 0, 0, 0 in an array, is ordinary code and does not count.
             if len(generated) >= 12:
                 gram = tuple(generated[-12:])
-                seen[gram] += 1
-                if seen[gram] == 4:
-                    break
+                if len(set(gram)) > 4:
+                    seen[gram] += 1
+                    if seen[gram] == 4:
+                        repeated = True
+                        break
             ids = [token]
         return Completion(
             self.tok.decode(generated),
             ended,
             sum(losses) / len(losses) if losses else math.inf,
             len(generated),
+            repeated,
         )
 
     @staticmethod
@@ -147,6 +153,9 @@ class Neural:
 
         generated = self.generate(prompt)
         answer = generated.text.strip()
+        if answer.startswith(("I can’t help", "I can't help")):
+            # The model's own refusal is an answer, not code to show or save.
+            return answer, None
         valid = generated.ended and bool(answer)
         if valid:
             try:

@@ -50,6 +50,7 @@ KEYWORDS = {
     "PHP": f"{_C} {_JS} array echo elseif foreach public private",
     "Shell": "case do done elif else esac export fi for function if in local return then until while",
 }
+_CHAR_QUOTES = {"C", "C++", "C#", "Java", "Go", "Rust"}
 _DEFINES = {"Python": "def class", "Go": "func type", "Rust": "fn struct enum trait"}
 _STRING = r"\"(?:\\.|[^\"\\\n])*\"?|'(?:\\.|[^'\\\n])*'?"
 _PY_STRING = r"\b[rRbBfFuU]{1,2}(?=['\"])|\"\"\"[\s\S]*?(?:\"\"\"|\Z)|'''[\s\S]*?(?:'''|\Z)|" + _STRING
@@ -58,10 +59,14 @@ _PY_STRING = r"\b[rRbBfFuU]{1,2}(?=['\"])|\"\"\"[\s\S]*?(?:\"\"\"|\Z)|'''[\s\S]*
 @lru_cache
 def pattern(language):
     c_comment = r"//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)"
-    comment = {"Python": "#[^\n]*", "Shell": "#[^\n]*", "PHP": "#[^\n]*|" + c_comment}.get(
+    # In shell, # starts a comment only at the start of a word, so ${#name} and $# are code.
+    comment = {"Python": "#[^\n]*", "Shell": r"(?<!\S)#[^\n]*", "PHP": "#[^\n]*|" + c_comment}.get(
         language, c_comment
     )
     string = _PY_STRING if language == "Python" else _STRING + r"|`[^`]*`?"
+    if language in _CHAR_QUOTES:
+        # Here ' quotes one character, so a Rust lifetime such as 'a is not a string.
+        string = string.replace(r"'(?:\\.|[^'\\\n])*'?", r"'(?:\\.[^'\n]{0,8}|[^'\\\n])'")
     names = "|".join(rf"(?<=\b{w} )\w+" for w in _DEFINES.get(language, "class function struct").split())
     words = "|".join(map(re.escape, KEYWORDS[language].split()))
     return re.compile(

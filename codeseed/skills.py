@@ -113,8 +113,16 @@ def language_of(name):
     return next((lang for lang, ext in LANGUAGES.items() if suffix in ext), None)
 
 
+_CONVERT = re.compile(r"\b(?:convert|translate|port|rewrite)\b.*?\b(?:in)?to (go|c|js|ts|sh|py)\b(?![\w#+])", re.I)
+_SHORT_NAMES = {"go": "Go", "c": "C", "js": "JavaScript", "ts": "TypeScript", "sh": "Shell", "py": "Python"}
+
+
 def named(prompt):
     """Return the language a request asks for, preferring one after "in", "to" or "using"."""
+    # "convert this python code to go": a short name counts after "to" in a conversion.
+    convert = _CONVERT.search(prompt)
+    if convert:
+        return _SHORT_NAMES[convert[1].lower()]
     found = sorted((m.start(), m[0].lower(), lang) for lang, p in _MENTION for m in p.finditer(prompt))
     target = [lang for _, text, lang in found if text.startswith(("in ", "into ", "to ", "using "))]
     return (target or [lang for _, _, lang in found] or [None])[0]
@@ -158,17 +166,35 @@ def check_brackets(source, language):
         raise ValueError(f"{language} code has an unclosed {stack[-1][0]} on line {line}. Nothing was saved.")
 
 
+_PYTHON_ONLY = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.Import,
+    ast.ImportFrom,
+    ast.For,
+    ast.While,
+    ast.If,
+    ast.With,
+    ast.Try,
+)
+
+
 def check_code(source, language="Python"):
     """Check generated code. Python is parsed fully, other languages by their brackets."""
     if language == "Python":
         return parse_python(source)
     # A small model can answer in Python whatever was asked. Brackets alone would accept it.
+    # A one-line call such as console.log("hi"); also parses as Python, so only Python structure counts.
     try:
-        ast.parse(source)
+        tree = ast.parse(source)
     except SyntaxError:
         pass
     else:
-        raise ValueError(f"This answer is Python, not {language}. Nothing was saved.")
+        if any(isinstance(node, _PYTHON_ONLY) for node in tree.body):
+            raise ValueError(f"This answer is Python, not {language}. Nothing was saved.")
+    if language != "Shell" and not re.search(r"[(){};=]", source):
+        raise ValueError(f"This answer is not {language} code. Nothing was saved.")
     # shortcut: shell has no check, because case patterns like "a)" leave parentheses unmatched
     if language != "Shell":
         check_brackets(source, language)

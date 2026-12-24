@@ -51,7 +51,7 @@ Session
 Keys
   Tab                         Complete a command or file name
   Up and Down                 Recall requests from this session
-  Ctrl+J                      Start a new line in the request
+  Ctrl+J or Alt+Enter         Start a new line in the request
   Alt+V                       Attach a copied image, then Enter to read it
   Ctrl+V                      Paste editable text at the cursor
   Ctrl+C                      Stop the current task or clear the line, twice to quit
@@ -95,13 +95,21 @@ def unpack(value):
     return match[1] or match[2], (match[3] or "").strip()
 
 
-def consent(model):
+def consent(model, assume=False):
     """Ask before the one-time model download. Anything but yes declines."""
-    say(f"{model} isn't installed yet. It's about 245 MB and runs on your computer. Cloud plans are coming soon.", ui.ICON)
+    if assume:
+        return True
+    note = f"{model} isn't installed yet. It's about 245 MB and runs on your computer. Cloud plans are coming soon."
+    if sys.stdout.isatty():
+        say(note, ui.ICON)
+    else:
+        print(note, file=sys.stderr)
+    # The question goes to stderr, so an answer redirected to a file holds only the answer.
+    print(f"Do you want to install {model} from Hugging Face? [y/N] ", end="", file=sys.stderr, flush=True)
     try:
-        reply = input(f"Do you want to install {model} from Hugging Face? [y/N] ")
+        reply = input()
     except (EOFError, KeyboardInterrupt):
-        print()
+        print("\nTo install it without being asked, run codeseed --yes.", file=sys.stderr)
         return False
     return reply.strip().lower() in ("y", "yes")
 
@@ -140,7 +148,7 @@ ALIASES = [
         r"/fix \2 \1",
     ),
     (rf"(?:please )?(?:create|write|make) ([\w./-]+\.(?:{_CODE})) (?:with|for|to) (.+)", r"/new \1 \2"),
-    (rf"(.+?) (?:and save (?:it )?(?:as|in|to)|in) ([\w./-]+\.(?:{_CODE}))", r"/new \2 \1"),
+    (rf"(.+?) and save (?:it )?(?:as|in|to) ([\w./-]+\.(?:{_CODE}))", r"/new \2 \1"),
     # "edit notes.txt and add a sum function", "add a sum function to notes.txt"
     (
         r'(?:please )?(?:edit|update|change|modify|open) (?P<file>"[^"]+"|[^\s"]+\.\w+)(?: file)?,? (?:and )?'
@@ -151,7 +159,16 @@ ALIASES = [
         r'(?:please )?(?:add|append|insert|put) (?P<what>.+?) (?:to|into|in|at the end of) (?P<file>"[^"]+"|[^\s"]+\.\w+)',
         r"/append \g<file> \g<what>",
     ),
+    # A bare "in FILE" names a file only for .py names or paths. "A web server in node.js" names a framework.
+    (rf"(.+?) in ((?:[\w.-]+/)+[\w.-]+\.(?:{_CODE})|[\w./-]+\.py)", r"/new \2 \1"),
 ]
+# An edit request appends a new definition. Other edits, such as "add error handling", change existing code.
+_DEFINITION = re.compile(
+    r"\b(?:functions?|class(?:es)?|methods?|tests?|snippets?|helpers?|endpoints?|routes?|structs?|enums?|interfaces?)\b",
+    re.I,
+)
+# A question about languages, such as "what is the difference between java and python", is not a request for code.
+_QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
 
 
 class Session:
@@ -199,7 +216,9 @@ class Session:
         self.program = None
         if result.text:
             ui.paint(*ui.code(result.text, named(prompt) or "Python"))
-        if not result.ended:
+        if result.repeated:
+            print("The output started repeating itself, so I stopped it.", file=sys.stderr)
+        elif not result.ended:
             print("Incomplete generation. No end token before the context limit.", file=sys.stderr)
         elif not result.text:
             print("The model produced an empty response.", file=sys.stderr)
@@ -296,7 +315,7 @@ class Session:
 
     def respond(self, prompt, lang=None):
         check_safety(prompt)
-        lang = lang or named(prompt) or "Python"
+        lang = lang or (None if _QUESTION.match(prompt) else named(prompt)) or "Python"
         if lang != "Python":
             # The intent model and API templates are Python only.
             self.program = None
@@ -520,13 +539,18 @@ class Session:
         if low in ("list files", "show files", "show me the files"):
             line = "/files"
         if not line.startswith("/"):
+            # Check the whole request first: an alias below keeps only part of it.
+            check_safety(line)
             for pattern, replace in ALIASES:
                 match = re.fullmatch(pattern, line, re.I)
                 if match:
-                    target = match.groupdict().get("file") or match[1]
-                    if (
-                        replace.startswith(("/explain ", "/read ", "/append "))
-                        and Path(target.strip('"')).suffix.lower() not in EXTENSIONS
+                    target = (match.groupdict().get("file") or match[1]).strip('"')
+                    suffix = Path(target).suffix.lower()
+                    if replace.startswith(("/explain ", "/read ", "/append ")) and suffix not in EXTENSIONS:
+                        continue
+                    if replace.startswith("/append ") and not (
+                        _DEFINITION.search(match["what"])
+                        and (language_of(target) or suffix in (".txt", ".md"))
                     ):
                         continue
                     line = match.expand(replace).strip()
@@ -589,6 +613,9 @@ def main():
         "--ocr", type=Path, metavar="IMAGE", help="print text from one local image and exit"
     )
     parser.add_argument(
+        "--yes", action="store_true", help="download the model without asking, for scripts and CI"
+    )
+    parser.add_argument(
         "prompt", nargs="*", help="one request, or omit to start an interactive session"
     )
     opts = parser.parse_args()
@@ -620,7 +647,7 @@ def main():
         ui.banner(__version__, mode, session.ws.root, assets.MODELS[assets.selected][0])
     if not assets.ready():
         model = assets.MODELS[assets.selected][0]
-        if not consent(model):
+        if not consent(model, opts.yes):
             say(f"{model} was not installed. Run codeseed again when you want to install it.", "•")
             return 1
         print("Downloading the model files, about 245 MB. This happens once.", file=sys.stderr)
