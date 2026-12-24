@@ -48,7 +48,7 @@ These are custom PyTorch weights. They do not load with the `transformers` libra
 
 ## Training
 
-1. **Pretraining (CodeSeed 1):** 4,303 steps over about 1.13 billion tokens of code in all 11 languages, about 9.7 hours.
+1. **Pretraining (CodeSeed 1):** 4,303 steps over about 1.13 billion tokens, about 9.7 hours: code in all 11 languages, with request and answer pairs mixed into the last 15% of the steps.
 2. **Fine-tuning (CodeSeed 1.1):** 1,235 steps over about 324 million tokens, 75% request and answer pairs and 25% plain code, about 2.7 hours. The pairs were 159,513 documented standalone functions in the 10 languages other than Python, each doc comment turned into a request that names its language, 160,000 earlier pairs and 1,344 refusals of harmful requests.
 
 ## Files
@@ -62,7 +62,7 @@ These are custom PyTorch weights. They do not load with the `transformers` libra
 
 ## Training data
 
-GitHub code and commits were limited to permissive licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, CC0-1.0 or the Unlicense. Datasets written by models with restrictive terms, such as OpenAI's, were left out.
+GitHub code and commits were limited to permissive licenses: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, CC0-1.0 or the Unlicense. Datasets written by OpenAI models were left out. The 50,661 self-oss-instruct pairs were written by StarCoder2-15B, which is released under the BigCode OpenRAIL-M license; its use restrictions may apply to models trained on its output.
 
 | Source | Used for |
 | --- | --- |
@@ -72,7 +72,7 @@ GitHub code and commits were limited to permissive licenses: MIT, Apache-2.0, BS
 | [nvidia/OpenCodeInstruct](https://huggingface.co/datasets/nvidia/OpenCodeInstruct) | Python tasks whose answers passed all their unit tests, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | CodeSeed exercises | The CLI's own tasks, plus refusals of harmful requests |
 
-Files containing keys, tokens or private keys were removed, and email addresses were replaced with `user@example.com`.
+GitHub files containing keys, tokens or private keys were removed. Email addresses were replaced with `user@example.com` in GitHub files and commits; from the next model build, also in the instruction datasets.
 
 ## Results
 

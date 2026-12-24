@@ -137,6 +137,8 @@ def train(rank, args):
         if resume:
             opt.load_state_dict(state["optimizer"])
             step = state["step"]
+            # Keep the planned length, so a finished run is not trained again with a re-warmed learning rate.
+            args.steps = state.get("steps", args.steps)
     cuda = args.backend == "cuda"
     # Older cards such as the T4 only emulate bfloat16, which is slow. They use float16 with scaling.
     native = cuda and torch.cuda.get_device_capability(device)[0] >= 8
@@ -178,6 +180,7 @@ def train(rank, args):
             weights=to_cpu(net.state_dict()),
             optimizer=to_cpu(opt.state_dict()),
             step=step,
+            steps=args.steps,
             config=net.config,
             vocab=len(vocab),
             bpe_hash=hashlib.sha256(bpe).hexdigest(),
@@ -188,7 +191,7 @@ def train(rank, args):
             tmp.replace(out / "latest.pt")
             if final:
                 # The CLI checkpoint has no optimizer state, which halves its size.
-                del state["optimizer"], state["step"]
+                del state["optimizer"], state["step"], state["steps"]
                 state["weights"] = {k: v.half() for k, v in state["weights"].items()}
                 torch.save(state, out / "transformer.pt")
 

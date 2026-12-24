@@ -48,7 +48,15 @@ else:
 base = found("run/transformer.pt")
 if base:
     base = carry(base, "run")
-    if not os.path.exists(f"{data}/{TUNE_NAME}.bin"):
+    done = found(f"{TUNE_NAME}/transformer.pt")
+    if done:
+        carry(done, TUNE_NAME)
+        print(f"{TUNE_NAME} has finished. Change TUNE_NAME to start a new fine-tune.", flush=True)
+        sys.exit(0)
+    # tune_data.py writes its summary last, so without it any tune files are from an interrupted run.
+    if not os.path.exists(f"{data}/{TUNE_NAME}.json"):
+        for partial in glob.glob(f"{data}/{TUNE_NAME}.*") + glob.glob(f"{data}/{TUNE_NAME}-val.*"):
+            os.remove(partial)
         subprocess.run([sys.executable, "/tmp/code/training/kaggle/tune_data.py", "--data", data, "--name", TUNE_NAME], check=True)
     previous, out = found(f"{TUNE_NAME}/latest.pt"), f"{WORK}/{TUNE_NAME}"
     stage = TUNE + ["--init", base + "/transformer.pt"]
