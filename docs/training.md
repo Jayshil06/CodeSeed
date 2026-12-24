@@ -1,6 +1,6 @@
 # Training and evaluation
 
-Training is optional. The trained models are published on [Hugging Face](https://huggingface.co/jayshil06/CodeSeed) and the CLI downloads them. That includes two smaller frozen models that support the assisted interface. These instructions rebuild the six-layer Transformer.
+Training is optional. The trained models are published on [Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) and the CLI downloads them. That includes two smaller frozen models that support the assisted interface. These instructions rebuild the six-layer Transformer.
 
 ## Prepare the data
 
@@ -44,7 +44,7 @@ Put one JSON object per line in a UTF-8 file. Use plain Python source for the an
 To continue the included checkpoint with personal.jsonl as the additional instruction set, try the following in a working copy. Use many varied high-quality examples and compare the results with the unmodified checkpoint. This starts a new optimizer and keeps the same tokenizer. To train from scratch, omit --start and include at least one pretraining pass and one instruction pass. A tiny number of examples may have little effect.
 
 ```text
-hf download jayshil06/CodeSeed transformer.pt bpe.json --local-dir codeseed
+hf download jayshil06/CodeSeed-1 transformer.pt bpe.json --local-dir codeseed
 python training/train.py --run runs/personal --start codeseed/transformer.pt --extra personal.jsonl --pretrain 0 --epochs 2 --lr 0.0003
 python build.py runs/personal/epoch2.pt --out personal.pyz
 python personal.pyz --raw "how do I triple n"
@@ -56,7 +56,7 @@ Install fastapi, httpx and email-validator to include the HTTP tests. The integr
 
 ```text
 python -m unittest -q test_cli test_language test_transformer test_paste test_ocr test_release
-hf download jayshil06/CodeSeed transformer.pt bpe.json --local-dir codeseed
+hf download jayshil06/CodeSeed-1 transformer.pt bpe.json --local-dir codeseed
 python training/compare.py --mode raw --out raw-results.json
 python training/compare.py --mode cli --out assisted-results.json
 python training/score.py codeseed/transformer.pt --split test --out project-scores.json
@@ -69,13 +69,22 @@ python training/free_run.py codeseed/transformer.pt --out new-project-targets.js
 
 The 30-prompt development set uses new wording for familiar solutions. The raw network matched 21 Python syntax trees and the assisted CLI matched 28. On different wording of known project examples, raw generation matched 7 of 25 functions and 15 of 25 changed lines exactly. In a separate free-generation check involving withheld targets, it matched 0 of 25 functions and 0 of 25 complete change hunks. An exact match can reject valid alternatives. Token prediction scores use earlier correct tokens and cannot measure the fraction of bugs solved.
 
+## Train CodeSeed 1 on Kaggle
+
+CodeSeed 1 (12 layers, width 768, about 111M parameters) trains on Kaggle GPUs, not on your own computer. The notebook in `training/kaggle/notebook` runs `run.py`, which reads this repository's code from a private Kaggle dataset and continues from its own previous output, listed in `kernel_sources`.
+
+1. **Pretraining.** `training/kaggle/data.py` downloads permissively licensed code and request and answer pairs and writes token files to `data/`. `training/kaggle/train.py` then trains into `run/` until the session limit.
+2. **Fine-tuning.** Once `run/transformer.pt` exists, `training/kaggle/tune_data.py` turns documented functions in the 10 languages other than Python into requests that name their language, adds refusals of harmful requests and keeps a sample of the earlier pairs. `train.py --init` then fine-tunes the model for about three hours into the folder named by `TUNE_NAME` in `run.py`. Change that name to start a new fine-tuning round from the pretrained model.
+
+Upload changed code with `kaggle datasets version -p FOLDER --dir-mode zip`, then start a run with `kaggle kernels push -p training/kaggle/notebook --accelerator NvidiaTeslaT4`. The finished model, CodeSeed 1.1, is `transformer.pt` in that folder, with `run/bpe.json`.
+
 ## Publish a new model
 
 Log in with `hf auth login`, then upload the files you changed.
 
 ```text
-hf upload jayshil06/CodeSeed codeseed/transformer.pt transformer.pt
-hf upload jayshil06/CodeSeed codeseed/bpe.json bpe.json
+hf upload jayshil06/CodeSeed-1 codeseed/transformer.pt transformer.pt
+hf upload jayshil06/CodeSeed-1 codeseed/bpe.json bpe.json
 ```
 
 Set `REVISION` in codeseed/assets.py to the newest commit ID on the model page. Each CLI version stays on its own model version until you do this.

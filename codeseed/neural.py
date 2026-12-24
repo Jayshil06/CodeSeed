@@ -3,6 +3,7 @@
 import hashlib
 import io
 import math
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -11,7 +12,11 @@ import torch
 from tokenizers import Tokenizer
 
 from .assets import asset
-from .transformer import BOS, CONTEXT, EOS, SEP, Transformer
+from .transformer import BOS, EOS, SEP, Transformer
+
+# Mean surprisal per generated token below which an unverified draft is shown. With CodeSeed 1.1,
+# correct Python drafts scored 0.02-0.09 and wrong ones 0.14 or more.
+DRAFT_NLL = 0.12
 
 
 @dataclass(frozen=True)
@@ -31,7 +36,7 @@ def load_weights(checkpoint=None):
     tok = Tokenizer.from_str(bpe.decode("utf8"))
     if tok.get_vocab_size() != data["vocab"]:
         raise ValueError("Vocabulary size mismatch.")
-    net = Transformer(data["vocab"])
+    net = Transformer(data["vocab"], **data.get("config", {}), dropout=0)
     net.load_state_dict(data["weights"])
     return net.eval(), tok
 
@@ -46,20 +51,23 @@ class Neural:
         ids = self.tok.encode(prompt.strip()).ids
         if not ids or min(ids) < 4:
             raise ValueError("Enter a nonempty request without internal model markers.")
-        if len(ids) > 156:
+        # Leave room for an answer of at least 100 tokens.
+        room = max(self.net.context // 2, self.net.context - 100)
+        if len(ids) > room:
             raise ValueError(
-                f"This request has {len(ids)} subword tokens. Please isolate a smaller example (up to 156)."
+                f"This request has {len(ids)} subword tokens. Please isolate a smaller example (up to {room})."
             )
         return [BOS, *ids, SEP]
 
     @torch.inference_mode()
-    def generate(self, prompt, limit=160):
+    def generate(self, prompt, limit=320):
         ids = self.prefix(prompt)
         generated = []
         losses = []
         cache = None
         ended = False
-        for _ in range(min(limit, CONTEXT - len(ids) + 1)):
+        seen = Counter()
+        for _ in range(min(limit, self.net.context - len(ids) + 1)):
             logits, cache = self.net.step(torch.tensor([ids]), cache)
             token = int(logits[0].argmax())
             losses.append(-float(logits[0].log_softmax(0)[token]))
@@ -67,6 +75,12 @@ class Neural:
                 ended = token == EOS
                 break
             generated.append(token)
+            # A small model can loop. The fourth copy of the same 12 tokens ends the answer as incomplete.
+            if len(generated) >= 12:
+                gram = tuple(generated[-12:])
+                seen[gram] += 1
+                if seen[gram] == 4:
+                    break
             ids = [token]
         return Completion(
             self.tok.decode(generated),
@@ -117,7 +131,7 @@ class Neural:
         sequences = []
         for answer in alternatives:
             ids = self.tok.encode(answer).ids + [EOS]
-            sequences.append((prefix + ids)[:CONTEXT])
+            sequences.append((prefix + ids)[: self.net.context])
         width = max(map(len, sequences))
         ids = torch.tensor([row + [0] * (width - len(row)) for row in sequences])
         selected = (ids[:, 1:] != 0) & (torch.arange(width - 1)[None, :] >= len(prefix) - 1)
@@ -126,19 +140,31 @@ class Neural:
         parts = losses.split(selected.sum(1).tolist())
         return [float(0.5 * p.mean() + 0.5 * p[:8].mean()) for p in parts]
 
-    def propose(self, prompt):
+    def propose(self, prompt, language="Python"):
         """Always decode first. Use related evidence to check the generated answer."""
         from .references import describe
-        from .skills import parse_python
+        from .skills import check_code, parse_python
 
         generated = self.generate(prompt)
         answer = generated.text.strip()
         valid = generated.ended and bool(answer)
         if valid:
             try:
-                valid = bool(parse_python(answer).body)
+                tree = check_code(answer, language)
+                valid = tree is None or bool(tree.body)
             except ValueError:
                 valid = False
+        if language != "Python":
+            # The related examples are all Python, so they cannot check this answer.
+            if valid and generated.nll < DRAFT_NLL:
+                return (
+                    f"The Transformer generated this {language} draft. Review it before running.",
+                    answer,
+                )
+            return (
+                f"I couldn't generate a {language} answer I trust. Try /raw for an unchecked draft, and test it before use.",
+                None,
+            )
         hits = self.search(prompt, 8)
         if not hits:
             return (
@@ -158,6 +184,13 @@ class Neural:
                     "The Transformer generated this Python draft. Review it before running.",
                     answer,
                 )
+            # A confident draft of its own beats a retrieved task the model finds far less likely,
+            # such as "two sum" for "multiply two numbers".
+            if valid and generated.nll < DRAFT_NLL and generated.nll <= nll / 2:
+                return (
+                    "This is an unverified Transformer draft. Check that the function matches your request.",
+                    answer,
+                )
             if score >= 0.4 and nll < 1.7:
                 # Try the closest wording through the same network. Do not paste
                 # the stored answer when the network cannot reproduce it.
@@ -175,7 +208,7 @@ class Neural:
                         f"I interpreted your request as “{record['title']}”. Check the generated code against your input.",
                         retry.text,
                     )
-        if valid and generated.nll < 0.15 and strength >= 0.30:
+        if valid and generated.nll < DRAFT_NLL and strength >= 0.30:
             return (
                 "This is an unverified Transformer draft. Check that the function matches your request.",
                 answer,

@@ -1,0 +1,28 @@
+{
+  "name": "codeseed-cli",
+  "version": "1.1.0",
+  "description": "CodeSeed: a small coding assistant for your terminal that runs on your own computer",
+  "bin": {
+    "codeseed": "bin/codeseed.js"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "coding-assistant",
+    "cli",
+    "local",
+    "code-generation"
+  ],
+  "author": "Jayshil06",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Jayshil06/CodeSeed.git"
+  },
+  "homepage": "https://github.com/Jayshil06/CodeSeed#readme",
+  "bugs": "https://github.com/Jayshil06/CodeSeed/issues"
+}

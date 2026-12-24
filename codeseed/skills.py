@@ -1,7 +1,9 @@
 """Inspect local source without importing it. Model output is never run."""
 
 import ast
+import os
 import re
+from functools import lru_cache
 
 
 # Match a harmful action with its target. Single words would also block defensive work.
@@ -52,8 +54,125 @@ def check_safety(prompt):
         if not _DEFENSIVE.search(prompt, 0, match.start()):
             raise ValueError(
                 "I can’t help with code that harms people, steals data or breaks into systems. "
-                "I can help you detect or prevent it, or with another Python task."
+                "I can help you detect or prevent it, or with another coding task."
             )
+
+
+LANGUAGES = {
+    "Python": (".py", ".pyi"),
+    "JavaScript": (".js", ".jsx"),
+    "TypeScript": (".ts", ".tsx"),
+    "Java": (".java",),
+    "C": (".c", ".h"),
+    "C++": (".cpp", ".cc", ".hpp"),
+    "C#": (".cs",),
+    "Go": (".go",),
+    "Rust": (".rs",),
+    "PHP": (".php",),
+    "Shell": (".sh", ".bash"),
+}
+# Full names count anywhere. Short ones, such as "go" or "c", only in a phrase like "in go" or "c program".
+_FULL = {
+    "Python": "python",
+    "JavaScript": r"javascript|node\.?js",
+    "TypeScript": "typescript",
+    "Java": "java",
+    "C++": r"c\+\+|cpp",
+    "C#": "c#|csharp",
+    "Go": "golang",
+    "Rust": "rust",
+    "PHP": "php",
+    "Shell": "bash|zsh",
+}
+_SHORT = {"Python": "py", "JavaScript": "js", "TypeScript": "ts", "C": "c", "Go": "go", "Shell": "sh|shell"}
+_NOUN = r"(?= (?:code|program|function|script|snippet|version|class|method|command|file)s?\b)"
+_MENTION = [
+    (
+        name,
+        re.compile(
+            r"(?<![\w#+.])(?:"
+            + "|".join(
+                ([rf"(?:(?:in|into|to|using) )?(?:{_FULL[name]})"] if name in _FULL else [])
+                + (
+                    # "Go: ..." counts only at the start, so a path such as C:\Users is not C.
+                    [rf"(?:in|into|using) (?:{_SHORT[name]})", rf"(?:{_SHORT[name]}){_NOUN}", rf"^(?:{_SHORT[name]})(?=:\s)"]
+                    if name in _SHORT
+                    else []
+                )
+            )
+            + r")(?![\w#+])",
+            re.I,
+        ),
+    )
+    for name in LANGUAGES
+]
+
+
+def language_of(name):
+    suffix = os.path.splitext(str(name or ""))[1].lower()
+    return next((lang for lang, ext in LANGUAGES.items() if suffix in ext), None)
+
+
+def named(prompt):
+    """Return the language a request asks for, preferring one after "in", "to" or "using"."""
+    found = sorted((m.start(), m[0].lower(), lang) for lang, p in _MENTION for m in p.finditer(prompt))
+    target = [lang for _, text, lang in found if text.startswith(("in ", "into ", "to ", "using "))]
+    return (target or [lang for _, _, lang in found] or [None])[0]
+
+
+# Strings and comments may hold any bracket, so they are skipped before counting.
+_C_COMMENT = r"//[^\n]*|/\*[\s\S]*?\*/"
+_SKIP = {
+    "single": r"'(?:\\.|[^'\\])*'",
+    # A C-family quote is one character, which also leaves a Rust lifetime such as 'a alone.
+    "char": r"'(?:\\.[^'\n]{0,8}|[^'\\\n])'",
+}
+_PAIRS = {")": "(", "]": "[", "}": "{"}
+
+
+@lru_cache
+def _tokens(language):
+    quote = _SKIP["single"] if language in ("JavaScript", "TypeScript", "PHP") else _SKIP["char"]
+    comment = _C_COMMENT + ("|#[^\n]*" if language == "PHP" else "")
+    return re.compile(rf"{comment}|\"(?:\\.|[^\"\\])*\"|`[^`]*`|{quote}|[()\[\]{{}}]")
+
+
+def brackets(source, language, start=0):
+    """Yield each bracket outside strings and comments as a match."""
+    # shortcut: JavaScript regex literals and C# verbatim strings can confuse the scan; use a real parser if they matter
+    return (m for m in _tokens(language).finditer(source, start) if m[0] in "()[]{}")
+
+
+def check_brackets(source, language):
+    stack = []
+    for m in brackets(source, language):
+        ch = m[0]
+        if ch in "([{":
+            stack.append(m)
+        elif ch in ")]}":
+            if not stack or stack.pop()[0] != _PAIRS[ch]:
+                line = source.count("\n", 0, m.start()) + 1
+                raise ValueError(f"{language} code has an unmatched {ch} on line {line}. Nothing was saved.")
+    if stack:
+        line = source.count("\n", 0, stack[-1].start()) + 1
+        raise ValueError(f"{language} code has an unclosed {stack[-1][0]} on line {line}. Nothing was saved.")
+
+
+def check_code(source, language="Python"):
+    """Check generated code. Python is parsed fully, other languages by their brackets."""
+    if language == "Python":
+        return parse_python(source)
+    # A small model can answer in Python whatever was asked. Brackets alone would accept it.
+    try:
+        ast.parse(source)
+    except SyntaxError:
+        pass
+    else:
+        raise ValueError(f"This answer is Python, not {language}. Nothing was saved.")
+    # shortcut: shell has no check, because case patterns like "a)" leave parentheses unmatched
+    if language != "Shell":
+        check_brackets(source, language)
+    return None
 
 
 def parse_python(source):

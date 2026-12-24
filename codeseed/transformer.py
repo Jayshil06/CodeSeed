@@ -12,20 +12,23 @@ DEPTH = 6
 
 
 class Block(nn.Module):
-    def __init__(self):
+    def __init__(self, width=WIDTH, heads=HEADS, dropout=0.06):
         super().__init__()
-        self.ln1 = nn.LayerNorm(WIDTH)
-        self.qkv = nn.Linear(WIDTH, 3 * WIDTH, bias=False)
-        self.proj = nn.Linear(WIDTH, WIDTH, bias=False)
-        self.ln2 = nn.LayerNorm(WIDTH)
+        self.heads = heads
+        self.ln1 = nn.LayerNorm(width)
+        self.qkv = nn.Linear(width, 3 * width, bias=False)
+        self.proj = nn.Linear(width, width, bias=False)
+        self.ln2 = nn.LayerNorm(width)
         self.ff = nn.Sequential(
-            nn.Linear(WIDTH, WIDTH * 4), nn.GELU(approximate="tanh"), nn.Linear(WIDTH * 4, WIDTH)
+            nn.Linear(width, width * 4), nn.GELU(approximate="tanh"), nn.Linear(width * 4, width)
         )
-        self.drop = nn.Dropout(0.06)
+        self.drop = nn.Dropout(dropout)
 
     def forward(self, x, past=None):
         b, n, d = x.shape
-        q, k, v = self.qkv(self.ln1(x)).view(b, n, 3, HEADS, d // HEADS).permute(2, 0, 3, 1, 4)
+        q, k, v = (
+            self.qkv(self.ln1(x)).view(b, n, 3, self.heads, d // self.heads).permute(2, 0, 3, 1, 4)
+        )
         if past is not None:
             if n != 1:
                 raise ValueError("Use one token for cached decoding.")
@@ -37,12 +40,16 @@ class Block(nn.Module):
 
 
 class Transformer(nn.Module):
-    def __init__(self, vocab):
+    """The defaults are the original 6-layer model. CodeSeed 1 stores its sizes in the checkpoint."""
+
+    def __init__(self, vocab, width=WIDTH, depth=DEPTH, heads=HEADS, context=CONTEXT, dropout=0.06):
         super().__init__()
-        self.token = nn.Embedding(vocab, WIDTH)
-        self.position = nn.Embedding(CONTEXT, WIDTH)
-        self.blocks = nn.ModuleList(Block() for _ in range(DEPTH))
-        self.norm = nn.LayerNorm(WIDTH)
+        self.config = dict(width=width, depth=depth, heads=heads, context=context)
+        self.context = context
+        self.token = nn.Embedding(vocab, width)
+        self.position = nn.Embedding(context, width)
+        self.blocks = nn.ModuleList(Block(width, heads, dropout) for _ in range(depth))
+        self.norm = nn.LayerNorm(width)
         for mod in self.modules():
             if isinstance(mod, (nn.Linear, nn.Embedding)):
                 nn.init.normal_(mod.weight, std=0.02)
@@ -50,7 +57,7 @@ class Transformer(nn.Module):
                     nn.init.zeros_(mod.bias)
         for blk in self.blocks:
             for w in (blk.ff[2].weight, blk.proj.weight):
-                nn.init.normal_(w, std=0.02 / (2 * DEPTH) ** 0.5)
+                nn.init.normal_(w, std=0.02 / (2 * depth) ** 0.5)
 
     def encode(self, ids, cache=None):
         offset = 0 if cache is None else cache[0][0].shape[2]

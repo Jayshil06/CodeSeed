@@ -16,11 +16,13 @@ from .language import Language
 from .ocr import SIGNATURES, extract, recognize
 from .program import Program
 from .reference import reference
-from .skills import check_safety, check_support, explain, repair, validate
+from .skills import LANGUAGES, check_safety, check_support, explain, language_of, named, repair, validate
 from .ui import say
 from .workspace import EXTENSIONS, Workspace, decode, visible
 
-HELP = """Ask for Python code or choose a project command. Quote paths containing spaces.
+HELP = """Ask for Python code or choose a project command. Other languages are experimental:
+/raw shows unchecked drafts in JavaScript, TypeScript, Java, C, C++, C#, Go, Rust, PHP and shell.
+Quote paths containing spaces.
 
 Explore
   /files [folder]             List project text files and images
@@ -31,16 +33,17 @@ Explore
   /related PROMPT             Inspect related examples and project fixes
 
 Create and edit
-  /new FILE PROMPT            Generate a new Python file
+  /new FILE PROMPT            Generate a new file in its extension's language
   /fix FILE [function]        Propose a focused repair
   /save FILE                  Save the last answer in a new file
-  /append FILE                Append the last answer
+  /append FILE [PROMPT]       Append the last answer, or new code for PROMPT
   /replace FILE "old" "new"   Change one unique piece of text
   /write FILE                 Type replacement text, then /end
   /undo                       Reverse the last write in this session
-  /raw PROMPT                 Decode with the new Transformer alone
+  /raw PROMPT                 Decode with the Transformer alone
 
 Session
+  /model [NAME]               Show or choose the model
   /examples                   Show requests to try
   /help                       Show this help
   /quit                       Close the session
@@ -48,9 +51,11 @@ Session
 Keys
   Tab                         Complete a command or file name
   Up and Down                 Recall requests from this session
+  Ctrl+J                      Start a new line in the request
   Alt+V                       Attach a copied image, then Enter to read it
   Ctrl+V                      Paste editable text at the cursor
-  Ctrl+C                      Stop the current task or clear the line
+  Ctrl+C                      Stop the current task or clear the line, twice to quit
+  Ctrl+D                      Close the session
   Ctrl+L                      Clear the screen
 
 I show the diff and ask before writing. I never execute your project."""
@@ -64,6 +69,7 @@ EXAMPLES = """Try a request like one of these.
   explain json.dumps
   make a full api of app user
   implement binary search
+  /raw reverse a string in Rust
   create search.py with binary search
   /new main.py build a REST API for products
   /read main.py 1 30
@@ -89,6 +95,14 @@ def unpack(value):
     return match[1] or match[2], (match[3] or "").strip()
 
 
+def joined(before, content):
+    """The file's text with content added at the end, after a blank line."""
+    prefix = decode(before or b"")
+    if prefix:
+        prefix += "\n" if prefix.endswith("\n") else "\n\n"
+    return prefix + content.rstrip() + "\n"
+
+
 def typed_text(editor=None):
     say("Enter replacement text. Finish with /end on its own line, or /cancel to stop.")
     lines = []
@@ -104,6 +118,7 @@ def typed_text(editor=None):
         lines.append(s)
 
 
+_CODE = "|".join(ext[1:] for exts in LANGUAGES.values() for ext in exts)
 ALIASES = [
     (r"(?:please )?(?:save|write) (?:it|this|the code) (?:to|in|as) (.+)", r"/save \1"),
     (r"(?:please )?(?:read|open|show) (?:the file )?@?(.+\.\w+)", r"/read \1"),
@@ -113,8 +128,18 @@ ALIASES = [
         r"(?:please )?(?:fix|debug) (?:the )?(\w+)(?: function)? in @?([\w./-]+\.py)",
         r"/fix \2 \1",
     ),
-    (r"(?:please )?(?:create|write|make) ([\w./-]+\.py) (?:with|for|to) (.+)", r"/new \1 \2"),
-    (r"(.+?) (?:and save (?:it )?(?:as|in|to)|in) ([\w./-]+\.py)", r"/new \2 \1"),
+    (rf"(?:please )?(?:create|write|make) ([\w./-]+\.(?:{_CODE})) (?:with|for|to) (.+)", r"/new \1 \2"),
+    (rf"(.+?) (?:and save (?:it )?(?:as|in|to)|in) ([\w./-]+\.(?:{_CODE}))", r"/new \2 \1"),
+    # "edit notes.txt and add a sum function", "add a sum function to notes.txt"
+    (
+        r'(?:please )?(?:edit|update|change|modify|open) (?P<file>"[^"]+"|[^\s"]+\.\w+)(?: file)?,? (?:and )?'
+        r"(?:add|append|insert|put|write) (?P<what>.+?)(?: (?:there|here|to it|in it|into it|at the end))?\.?",
+        r"/append \g<file> \g<what>",
+    ),
+    (
+        r'(?:please )?(?:add|append|insert|put) (?P<what>.+?) (?:to|into|in|at the end of) (?P<file>"[^"]+"|[^\s"]+\.\w+)',
+        r"/append \g<file> \g<what>",
+    ),
 ]
 
 
@@ -162,13 +187,27 @@ class Session:
         self.pending_api = False
         self.program = None
         if result.text:
-            ui.paint(*ui.python(result.text))
+            ui.paint(*ui.code(result.text, named(prompt) or "Python"))
         if not result.ended:
             print("Incomplete generation. No end token before the context limit.", file=sys.stderr)
         elif not result.text:
             print("The model produced an empty response.", file=sys.stderr)
         else:
             self.last_code = result.text
+
+    def choose_model(self, name):
+        if name:
+            before = assets.selected
+            assets.choose(name.strip('"'))
+            if assets.selected != before:
+                # The next request loads the newly selected model's files.
+                self.model = self.generator = self.language = None
+            say(f"Using {assets.MODELS[assets.selected][0]}.", "✓")
+            return
+        for key, (title, *_) in assets.MODELS.items():
+            width = max(map(len, assets.MODELS)) + 2
+            ui.paint(("leaf", f"{'●' if key == assets.selected else '○'} {key:<{width}}"), ("", title))
+        say("Choose one with /model NAME.")
 
     def save(self, name, text, before):
         validate(name, text)
@@ -192,7 +231,8 @@ class Session:
         end = min(end, len(lines))
         ui.paint(("leaf", name), ("dim", f"  |  lines {start}-{end} of {len(lines)}"))
         text = "\n".join(lines[start - 1 : end])
-        parts = ui.python(text) if name.lower().endswith((".py", ".pyi")) else [("", text)]
+        lang = language_of(name)
+        parts = ui.code(text, lang) if lang else [("", text)]
         ui.paint(*ui.numbered(parts, start))
         if end < len(lines):
             say(f'Continue with /read "{name}" {end + 1} {min(end + 100, len(lines))}')
@@ -243,8 +283,14 @@ class Session:
         revised.labels.extend(entry for entry in result.labels if entry[1] != "resource")
         return revised
 
-    def respond(self, prompt):
+    def respond(self, prompt, lang=None):
         check_safety(prompt)
+        lang = lang or named(prompt) or "Python"
+        if lang != "Python":
+            # The intent model and API templates are Python only.
+            self.program = None
+            self.pending_api = False
+            return self.neural().propose(prompt, lang)
         if self.language is None:
             self.language = Language()
         if self.pending_api:
@@ -302,14 +348,19 @@ class Session:
             )
         return self.neural().propose(prompt)
 
-    def generate(self, prompt, name=None):
+    def generate(self, prompt, name=None, append=False):
         self.ocr_text = None
-        if name and self.ws.snapshot(name) is not None:
+        before = self.ws.snapshot(name) if name else None
+        if before is not None and not append:
             raise ValueError(
                 f"{name} exists. Use /fix, /append or /replace to preserve surrounding code."
             )
+        lang = language_of(name) or named(prompt) or "Python"
+        if lang != (named(prompt) or "Python"):
+            # The file name decides the language when the request names another or none.
+            prompt += f" in {lang}"
         with ui.working("Growing an answer"):
-            note, code = self.respond(prompt)
+            note, code = self.respond(prompt, lang)
         if code is None:
             say(note, ui.ICON)
             if name:
@@ -321,20 +372,20 @@ class Session:
             note = note.replace(" Ask “why” for a short walkthrough.", "")
         say(note, ui.ICON)
         if name:
-            self.save(name, code.rstrip() + "\n", None)
+            self.save(name, joined(before, code), before)
         else:
-            ui.paint(("", "\n"), *ui.python(code), ("", "\n"))
+            ui.paint(("", "\n"), *ui.code(code, lang), ("", "\n"))
             if self.interactive:
                 ui.paint(("dim", "Use /save FILE to review a file change."))
 
     def file_command(self, cmd, rest):
         name, arg = unpack(rest)
-        if cmd not in ("/read", "/new", "/fix") and arg:
+        if cmd not in ("/read", "/new", "/fix", "/append") and arg:
             raise ValueError("Please quote a file path that contains spaces.")
-        if cmd == "/new":
+        if cmd == "/new" or (cmd == "/append" and arg):
             if not arg:
-                raise ValueError("Use /new FILE followed by a description of the Python code.")
-            self.generate(arg, name)
+                raise ValueError("Use /new FILE followed by a description of the code.")
+            self.generate(arg, name, append=cmd == "/append")
         elif cmd == "/read":
             self.show(name, arg)
         elif cmd == "/explain":
@@ -358,10 +409,7 @@ class Session:
                     raise ValueError("Generate code or attach an image with Alt+V before saving.")
                 if before is not None and cmd == "/save":
                     raise ValueError("That file exists. Use /append, /fix or /write to edit it.")
-                prefix = decode(before or b"")
-                if prefix:
-                    prefix += "\n" if prefix.endswith("\n") else "\n\n"
-                text = prefix + content.rstrip("\n") + "\n"
+                text = joined(before, content)
             self.save(name, text, before)
 
     def read_images(self, sources, question=""):
@@ -464,9 +512,10 @@ class Session:
             for pattern, replace in ALIASES:
                 match = re.fullmatch(pattern, line, re.I)
                 if match:
+                    target = match.groupdict().get("file") or match[1]
                     if (
-                        replace.startswith(("/explain ", "/read "))
-                        and Path(match[1]).suffix.lower() not in EXTENSIONS
+                        replace.startswith(("/explain ", "/read ", "/append "))
+                        and Path(target.strip('"')).suffix.lower() not in EXTENSIONS
                     ):
                         continue
                     line = match.expand(replace).strip()
@@ -476,6 +525,8 @@ class Session:
         rest = rest.strip()
         if cmd == "/examples":
             say(EXAMPLES)
+        elif cmd == "/model":
+            self.choose_model(rest)
         elif cmd == "/docs":
             say(reference(rest))
         elif cmd == "/files":
@@ -514,12 +565,15 @@ class Session:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="CodeSeed | local Python coding assistant")
+    parser = argparse.ArgumentParser(description="CodeSeed | local coding assistant")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument(
-        "--raw", action="store_true", help="send prompts directly to the 6-layer Transformer"
+        "--raw", action="store_true", help="send prompts directly to the Transformer"
     )
     parser.add_argument("--root", type=Path, help="project folder (default: current directory)")
+    parser.add_argument(
+        "--model", choices=list(assets.MODELS), default=assets.DEFAULT, help="model to use"
+    )
     parser.add_argument(
         "--ocr", type=Path, metavar="IMAGE", help="print text from one local image and exit"
     )
@@ -541,6 +595,7 @@ def main():
                 root, name = opts.root, str(image)
             say(extract(Workspace(root), name))
             return 0
+        assets.choose(opts.model)
         session = Session(opts.root or Path.cwd(), interactive=not opts.prompt)
         session.raw_mode = opts.raw
     except (OSError, ValueError) as err:
@@ -550,10 +605,10 @@ def main():
             from .editor import Editor, Suggest
 
             session.editor = Editor(Suggest(COMMANDS, session.ws.files))
-        mode = "Raw Transformer" if opts.raw else "Local Python assistant"
-        ui.banner(__version__, mode, session.ws.root)
+        mode = "Raw Transformer" if opts.raw else "Local coding assistant"
+        ui.banner(__version__, mode, session.ws.root, assets.MODELS[assets.selected][0])
     if not assets.ready():
-        print("Downloading the model files, about 47 MB. This happens once.", file=sys.stderr)
+        print("Downloading the model files, about 245 MB. This happens once.", file=sys.stderr)
         try:
             with ui.working("Downloading the model"):
                 assets.download()

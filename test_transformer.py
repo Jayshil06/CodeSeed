@@ -34,12 +34,26 @@ class DecoderTests(unittest.TestCase):
         tok = self.model.tok
         for text in ["def total(café):\n    return café + 2\n", 'x = "🧑‍💻मदद"', "state_123.f(£)"]:
             self.assertEqual(tok.decode(tok.encode(text).ids), text)
-        self.assertEqual(tok.get_vocab_size(), 6144)
+        self.assertEqual(tok.get_vocab_size(), self.model.net.token.num_embeddings)
 
     def test_limit(self):
-        for prompt in ("", "<|reply|>", "number " * 300):
+        for prompt in ("", "<|reply|>", "number " * self.model.net.context):
             with self.assertRaises(ValueError):
                 self.model.generate(prompt)
+
+    def test_loops_end_early(self):
+        cycle = range(10, 22)
+
+        def step(ids, cache=None):
+            n = 0 if cache is None else cache + 1
+            logits = torch.full((1, self.model.net.token.num_embeddings), -10.0)
+            logits[0, cycle[n % 12]] = 10.0
+            return logits, n
+
+        with patch.object(self.model.net, "step", side_effect=step):
+            out = self.model.generate("implement binary search")
+        self.assertFalse(out.ended)
+        self.assertEqual(out.tokens, 48)
 
     @torch.inference_mode()
     def test_attention_is_causal(self):
