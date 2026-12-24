@@ -1,0 +1,78 @@
+name: Release
+
+# Pushing a tag such as v1.1.1 publishes that version to PyPI, then npm, then GitHub Releases.
+# PyPI and npm accept the uploads through trusted publishing, so no token is stored anywhere.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: The tag, the Python package and the npm launcher name the same version
+        run: |
+          python - "${GITHUB_REF_NAME#v}" <<'EOF'
+          import json, re, sys
+          tag = sys.argv[1]
+          python = re.search(r'__version__ = "([^"]+)"', open("codeseed/__init__.py").read())[1]
+          npm = json.load(open("npm/package.json"))["version"]
+          assert tag == python == npm, f"tag {tag}, codeseed {python}, npm {npm}"
+          EOF
+      - run: python -m pip install build && python -m build --outdir dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  # The npm launcher installs codeseed=={its version} from PyPI, so it is published second.
+  npm:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@latest
+      - run: npm publish --access public
+        working-directory: npm
+
+  github:
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "CodeSeed ${GITHUB_REF_NAME#v}" --generate-notes --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
