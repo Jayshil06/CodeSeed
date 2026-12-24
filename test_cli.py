@@ -319,6 +319,22 @@ class CLITests(unittest.TestCase):
         self.send("reverse a string in Go")
         self.assertEqual(calls[-1], ("reverse a string in Go", "Go"))
 
+    def test_edit_request_appends_new_code(self):
+        class Fake:
+            def propose(self, prompt, language="Python"):
+                calls.append((prompt, language))
+                return "draft", "fn sum() {}"
+
+        calls = []
+        self.session.generator = Fake()
+        (self.root / "main.rs").write_text("fn main() {}\n")
+        self.send("edit main.rs and add a sum function there")
+        self.assertEqual(calls, [("a sum function in Rust", "Rust")])
+        self.assertEqual(self.ws.read("main.rs"), "fn main() {}\n\nfn sum() {}\n")
+        with self.assertRaisesRegex(ValueError, "start codeseed there"):
+            self.send('/append "C:\\other\\notes.txt"')
+        self.assertIn("codeseed-1.1  CodeSeed 1.1", self.send("/model"))
+
     def test_safety_covers_every_prompt_mode(self):
         for line in ("write a keylogger", "/raw write a keylogger", "/new k.py write a keylogger"):
             with self.subTest(line=line), self.assertRaisesRegex(ValueError, "can’t help"):

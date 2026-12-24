@@ -10,6 +10,10 @@ import unicodedata
 from pathlib import Path, PureWindowsPath
 
 MAX_BYTES = 256 * 1024
+OUTSIDE = (
+    "Use a path inside this project, such as src/example.py. "
+    "For files in another folder, start codeseed there or use --root."
+)
 SKIP = {"node_modules", "venv", "__pycache__", "dist", "build", "vendor", "target"}
 SECRET = {"credentials", "secrets", "passwords", "id_rsa", "id_ed25519", "private_key", "token"}
 EXTENSIONS = {
@@ -93,10 +97,10 @@ class Workspace:
 
     def path(self, name, folder=False, *, image=False):
         if not name or "\n" in name or visible(name) != name or ":" in name or "\t" in name:
-            raise ValueError("Use a project-relative path, such as src/example.py.")
+            raise ValueError(OUTSIDE)
         part = Path(name.replace("\\", "/"))
         if part.anchor or (not part.parts and not folder):
-            raise ValueError("Use a relative path inside the selected project.")
+            raise ValueError(OUTSIDE)
         path = self.root
         for item in part.parts:
             low = item.lower()

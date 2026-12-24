@@ -184,6 +184,13 @@ class Neural:
                     "The Transformer generated this Python draft. Review it before running.",
                     answer,
                 )
+            # A confident draft of its own beats a retrieved task the model finds far less likely,
+            # such as "two sum" for "multiply two numbers".
+            if valid and generated.nll < DRAFT_NLL and generated.nll <= nll / 2:
+                return (
+                    "This is an unverified Transformer draft. Check that the function matches your request.",
+                    answer,
+                )
             if score >= 0.4 and nll < 1.7:
                 # Try the closest wording through the same network. Do not paste
                 # the stored answer when the network cannot reproduce it.
