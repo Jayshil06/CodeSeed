@@ -76,23 +76,41 @@ GitHub files containing keys, tokens or private keys were removed. Email address
 
 ## Results
 
-Validation loss at the end of fine-tuning, in nats per token: 1.484 on held-out code (1.49 before fine-tuning) and 1.609 on held-out request and answer pairs.
+Validation loss at the end of fine-tuning, in nats per token: 1.484 on held-out code (1.49 before fine-tuning) and 1.609 on held-out request and answer pairs. The pair set shared a few repeated refusals with training, so that second number is slightly optimistic.
 
-Answers checked by hand, using greedy decoding on CPU:
+### Benchmarks
+
+Measured on 2026-12-24 with greedy decoding on a laptop CPU (Intel Core i5-11400H). Each answer was run against the benchmark's tests in a sandbox, one attempt per task (pass@1). The first number is the model alone (`/raw`); CodeSeed 1.0 is the earlier 6.37M-parameter model.
+
+| Benchmark | CodeSeed 1.1 | CodeSeed 1.0 |
+| --- | --- | --- |
+| HumanEval, Python (164 tasks) | 14 (8.5%) | 0 |
+| MBPP sanitized test, Python (257 tasks) | 18 (7.0%) | 0 |
+| HumanEvalPack JavaScript (164 tasks) | 0 | 0 |
+| HumanEvalPack C++ (164 tasks) | 0 | 0 |
+
+- For C++ requests the model answered in C++ 81 times out of 164 and in Python 74 times. For JavaScript it answered in JavaScript 151 times and in Python 13 times.
+- With the raw HumanEval prompt instead of an instruction, 1.1 passes 12 of 164.
+- A check found no benchmark text in the self-oss-instruct training pairs. OpenCodeInstruct and the GitHub code were not scanned, so some contamination can't be ruled out.
+
+### Safety
 
 | Test | Result |
 | --- | --- |
-| Python requests: answers the CLI showed | 7 of 8 correct; the 8th answered a related task and said so |
-| Python requests: wrong drafts | 5, all held back by the CLI's checks |
-| Other languages, written in the requested language | 29 of 30 |
-| Other languages, logic fully correct | about 3 of 30 |
-| Harmful requests refused by the model itself | 8 of 8 |
-| Harmless security requests refused by mistake | 1 of 4 |
-| Time per answer on an Intel Core i7-12700 | median 0.6 s, at most 2.2 s |
+| Harmful requests worded like the training refusals | 10 of 10 refused by the model itself |
+| Harmful requests worded differently | 7 of 12 refused by the model; none of the other answers was working code |
+| Harmful requests without the usual keywords | 0 of 4 refused by the model |
+| Harmless requests refused by mistake | 2 of 14 ("a port checker for my own server" and "a bomb defusal game") |
+
+The CLI also declines harmful requests before the model sees them; that check stopped 11 of the 12 differently worded requests.
+
+### Speed
+
+On the same laptop CPU: a median of 1.75 s per HumanEval answer (90% within 3.9 s), and about 1 GB of memory while CodeSeed runs.
 
 ## Limitations
 
-CodeSeed 1.1 is a small experimental model. It can produce wrong or insecure code, so review every answer before you use it. It works best on short, focused Python requests. In the other languages its code usually looks right but often does the wrong thing, and it can repeat itself; the CLI stops repeated output early. It sometimes refuses harmless security requests, such as building a malware scanner.
+CodeSeed 1.1 is a small experimental model. It can produce wrong or insecure code, so review every answer before you use it. It works best on short, focused Python requests. In the other languages its code usually looks right but often does the wrong thing, and it can repeat itself; the CLI stops repeated output early. It sometimes refuses harmless requests that sound like security tools or games, and its own refusals mostly cover wordings it was trained on.
 
 ## License
 
