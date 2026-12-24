@@ -59,6 +59,19 @@ CodeSeed shows you each change and asks before saving. It never runs the code it
 
 **Handy keys:** **Tab** completes commands and file names. **Up** brings back earlier requests. **Alt+V** reads text from a copied image. **Ctrl+C** stops the current task.
 
+## Look things up (optional)
+
+CodeSeed answers with the model on your computer. It goes online only to download the model once, after asking, and when you type `/web`.
+
+| Type this | What happens |
+| --- | --- |
+| `/web https://github.com/psf/requests/blob/main/src/requests/utils.py` | Fetches that one page and shows up to 4 code blocks from it, each with its source, license and link. `/save FILE` then saves them |
+| `/sources` | Shows the sources behind the last answer again, with their code |
+
+- Nothing is sent unless you use `/web`. Then CodeSeed requests only the address you typed, plus the repository's license from GitHub's API for a GitHub file. It never sends your files or your requests.
+- Fetched code is untrusted. CodeSeed never runs it, leaves out code that holds secrets or dangerous commands, and shows its license. When the license is unknown, check the page's terms before you reuse the code.
+- `/web` reads public https pages only, up to 512 KB. Stack Overflow and the other Stack Exchange sites are CC BY-SA, so open those in your browser. Fetched pages are kept for 7 days in `.cache/codeseed/tools` in your home folder.
+
 ## Common problems
 
 | Problem | Fix |
@@ -70,7 +83,7 @@ CodeSeed shows you each change and asks before saving. It never runs the code it
 
 ## Uninstall
 
-Run `pip uninstall codeseed`, or `npm uninstall -g codeseed-cli` and then delete the `.codeseed` folder in your home folder. The model stays in the Hugging Face cache, in `.cache/huggingface/hub/models--jayshil06--CodeSeed-1` in your home folder. Delete that folder to remove it too.
+Run `pip uninstall codeseed`, or `npm uninstall -g codeseed-cli` and then delete the `.codeseed` folder in your home folder. The model stays in the Hugging Face cache, in `.cache/huggingface/hub/models--jayshil06--CodeSeed-1` in your home folder. Delete that folder to remove it too. Pages fetched with `/web` are in `.cache/codeseed` in your home folder.
 
 ## Good to know
 

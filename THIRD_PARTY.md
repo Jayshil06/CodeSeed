@@ -6,5 +6,9 @@ The [MIT license](LICENSE) applies to original CodeSeed software. Third-party ma
 - [Local example index](https://huggingface.co/jayshil06/CodeSeed-1/blob/main/references.jsonl) combines CodeSeed exercises with excerpts from public projects. Project records carry a repository URL, revision, file and line. Extraction can remove docstrings, adjust indentation, shorten descriptions or isolate a patch from its surrounding context. Some records were excluded during release review.
 - [Source manifest](data/projects.json) lists the projects, pinned revisions and notice files. See [individual notices](notices/) or the [combined notices](codeseed/upstream.txt). The CLI displays links to upstream code or change history with project examples.
 - The Python zip application includes prompt-toolkit and wcwidth with their distribution metadata and license files. Other runtime packages are installed separately.
+- Code fetched with `/web` keeps its own license. CodeSeed shows the license GitHub reports for a GitHub file, and "unknown" for other pages.
+- A reference pack is planned for a later model and is not included yet. Each row will keep its source, license and link. It will draw on:
+  - [OpenCodeInstruct](https://huggingface.co/datasets/nvidia/OpenCodeInstruct) by NVIDIA, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+  - [self-oss-instruct-sc2-exec-filter-50k](https://huggingface.co/datasets/bigcode/self-oss-instruct-sc2-exec-filter-50k) by BigCode, used under the [Open Data Commons Attribution License (ODC-By)](https://opendatacommons.org/licenses/by/1-0/). Its pairs were written by StarCoder2-15B, which is released under the BigCode OpenRAIL-M license; its use restrictions may apply to models trained on its output.
 
 Before reusing an excerpt, check its project, historical revision and applicable license.
