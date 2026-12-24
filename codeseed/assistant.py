@@ -650,17 +650,19 @@ def main():
         model = assets.MODELS[assets.selected][0]
         if not consent(model, opts.yes):
             say(f"{model} was not installed. Run codeseed again when you want to install it.", "•")
-            return 1
-        print("Downloading the model files, about 245 MB. This happens once.", file=sys.stderr)
-        try:
-            with ui.working("Downloading the model"):
-                assets.download()
-        except KeyboardInterrupt:
-            return 130
-        except ValueError as err:
-            # File commands still work offline. A single request reports its own error.
-            if not opts.prompt:
-                say(err, "✗", "error")
+            # File commands and /help still work. A request that needs the model says how to install it.
+            assets.offline = f"{model} isn't installed. Run codeseed again and answer y, or run codeseed --yes."
+        else:
+            print("Downloading the model files, about 245 MB. This happens once.", file=sys.stderr)
+            try:
+                with ui.working("Downloading the model"):
+                    assets.download()
+            except KeyboardInterrupt:
+                return 130
+            except ValueError as err:
+                # File commands still work offline. A single request reports its own error.
+                if not opts.prompt:
+                    say(err, "✗", "error")
     while True:
         images = []
         try:

@@ -56,6 +56,11 @@ class GenerationRules(unittest.TestCase):
         loop = self.neural(list(range(20, 26)) * 20 + [EOS]).generate("loop")
         self.assertFalse(loop.ended)
         self.assertTrue(loop.repeated)
+        # Similar lines, such as print calls with different text, are not copies.
+        lines = [token for n in range(8) for token in [*range(30, 42), 50 + n]]
+        similar = self.neural(lines + [EOS]).generate("prints")
+        self.assertTrue(similar.ended)
+        self.assertFalse(similar.repeated)
 
     def test_model_refusal_is_not_code(self):
         refusal = "I can’t help with code that harms people, steals data or breaks into systems."

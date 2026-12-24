@@ -8,7 +8,8 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
-from unittest.mock import patch
+from contextlib import nullcontext
+from unittest.mock import Mock, patch
 
 from codeseed import assets, ui
 from codeseed.assistant import _QUESTION, COMMANDS, HELP, Session, main
@@ -172,9 +173,13 @@ class CLITests(unittest.TestCase):
 
     def run_main(self, *args, **opts):
         out, err = StringIO(), StringIO()
+        # The model may not be cached on this machine. Tests of the download prompt patch ready() themselves.
+        ready = nullcontext() if isinstance(assets.ready, Mock) else patch.object(assets, "ready", return_value=True)
         with (
             patch("sys.argv", ["codeseed", "--root", str(self.root), *args]),
             patch("builtins.input", **opts),
+            patch.object(assets, "offline", ""),
+            ready,
             redirect_stdout(out),
             redirect_stderr(err),
         ):
@@ -287,6 +292,14 @@ class CLITests(unittest.TestCase):
             ("write a Rust function that parses a Python file", "Rust"),
             ("Go: Sum returns the sum of the slice.", "Go"),
             ("explain C:\\Users\\a.py", None),
+            ("write a javascript function that adds two numbers", "JavaScript"),
+            ("a small web server in node.js", "JavaScript"),
+            ("c++ class for a matrix", "C++"),
+            ("sort a vector in cpp", "C++"),
+            ("c# method that sums a list", "C#"),
+            ("a php function that slugifies a title", "PHP"),
+            ("bash script that backs up a folder", "Shell"),
+            ("golang http server", "Go"),
         ]:
             with self.subTest(prompt=prompt):
                 self.assertEqual(named(prompt), lang)
@@ -387,15 +400,23 @@ class CLITests(unittest.TestCase):
             self.assertIn("No connection", self.run_main(side_effect=["yes", "/quit"])[1])
 
     def test_model_download_needs_consent(self):
+        (self.root / "a.py").write_text("x = 1\n")
         with (
             patch.object(assets, "ready", return_value=False),
             patch.object(assets, "download") as download,
+            patch.object(assets, "local", return_value=None),
+            patch("huggingface_hub.hf_hub_download", side_effect=OSError("not cached")),
         ):
             for reply in ({"return_value": "n"}, {"return_value": ""}, {"side_effect": EOFError}):
                 with self.subTest(reply=reply):
-                    code, out, _ = self.run_main("implement binary search", **reply)
+                    code, out, err = self.run_main("implement binary search", **reply)
                     self.assertEqual(code, 1)
                     self.assertIn("CodeSeed 1.1 was not installed", out)
+                    self.assertIn("answer y, or run codeseed --yes", err)
+            # Declining keeps the commands that don't need the model.
+            code, out, _ = self.run_main("/read a.py", return_value="n")
+            self.assertEqual(code, 0)
+            self.assertIn("x = 1", out)
             download.assert_not_called()
 
     def test_edit_requests_keep_the_safety_check(self):
@@ -473,8 +494,9 @@ class CLITests(unittest.TestCase):
             code, out, err = self.run_main("--yes", "/files", side_effect=AssertionError("asked"))
             self.assertEqual(code, 0)
             download.assert_called_once()
+            # Without an answer nothing is downloaded, and /files still works.
             code, out, err = self.run_main("/files", side_effect=EOFError)
-            self.assertEqual(code, 1)
+            self.assertEqual(code, 0)
             self.assertIn("Do you want", err)
             self.assertNotIn("Do you want", out)
             self.assertIn("codeseed --yes", err)

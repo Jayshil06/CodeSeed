@@ -3,7 +3,6 @@
 import hashlib
 import io
 import math
-from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -28,9 +27,25 @@ class Completion:
     repeated: bool = False
 
 
+def looped(tokens, copies=4, longest=40):
+    """Whether the output ends in back-to-back copies of the same stretch, which a small model can emit forever.
+
+    A short run such as 0, 0, 0 in an array is ordinary code, so a stretch needs more than four distinct tokens.
+    Similar lines that only share part of their text, such as several print calls, are not copies.
+    """
+    for period in range(5, min(longest, len(tokens) // copies) + 1):
+        tail = tokens[-period:]
+        if len(set(tail)) > 4 and all(
+            tokens[-(i + 1) * period : -i * period] == tail for i in range(1, copies)
+        ):
+            return True
+    return False
+
+
 def load_weights(checkpoint=None):
     path = Path(checkpoint) if checkpoint else asset("transformer.pt")
-    bpe = (path.parent / "bpe.json").read_bytes()
+    # A local checkpoint keeps its tokenizer beside it. Published files are fetched one at a time.
+    bpe = (path.parent / "bpe.json" if checkpoint else asset("bpe.json")).read_bytes()
     data = torch.load(io.BytesIO(path.read_bytes()), map_location="cpu", weights_only=True)
     if hashlib.sha256(bpe).hexdigest() != data["bpe_hash"]:
         raise ValueError("This tokenizer does not match the model checkpoint.")
@@ -67,7 +82,6 @@ class Neural:
         losses = []
         cache = None
         ended = False
-        seen = Counter()
         repeated = False
         for _ in range(min(limit, self.net.context - len(ids) + 1)):
             logits, cache = self.net.step(torch.tensor([ids]), cache)
@@ -77,15 +91,9 @@ class Neural:
                 ended = token == EOS
                 break
             generated.append(token)
-            # A small model can loop. The fourth copy of the same 12 tokens ends the answer as incomplete.
-            # A run of a few tokens, such as 0, 0, 0 in an array, is ordinary code and does not count.
-            if len(generated) >= 12:
-                gram = tuple(generated[-12:])
-                if len(set(gram)) > 4:
-                    seen[gram] += 1
-                    if seen[gram] == 4:
-                        repeated = True
-                        break
+            if looped(generated):
+                repeated = True
+                break
             ids = [token]
         return Completion(
             self.tok.decode(generated),
