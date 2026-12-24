@@ -65,6 +65,30 @@ def typed_text(editor=None):
         lines.append(s)
 
 
+def license_text(name):
+    return "license unknown, check before reuse" if name == "unknown" else name
+
+
+def show_references(refs):
+    """Each reference's title, source, license, link and code. The code is data and never runs."""
+    for i, ref in enumerate(refs, 1):
+        ui.paint(("leaf", f"\n[{i}] {ref.title}"))
+        ui.paint(("dim", f"    {ref.source} · {license_text(ref.license)} · {ref.url}"))
+        ui.paint(*ui.code(ref.code, ref.language if ref.language in ui.KEYWORDS else "Python"))
+
+
+def footer(refs, code):
+    """The sources under an answer, and a notice for each stretch it copies from one of them."""
+    from .tools import copied
+
+    ui.paint(("dim", "Sources (untrusted, never run)"))
+    for i, ref in enumerate(refs, 1):
+        ui.paint(("dim", f"  [{i}] {ref.source} · {license_text(ref.license)} · {ref.url}"))
+    for i, first, last in copied(code, refs):
+        lines, them = (f"Lines {first}-{last} match", "them") if first < last else (f"Line {first} matches", "it")
+        say(f"{lines} [{i + 1}] exactly. Keep its attribution if you reuse {them}.")
+
+
 # Commands that name a file first. The others below take the rest of the line.
 FILE_COMMANDS = ("/new", "/read", "/fix", "/explain", "/append", "/save", "/write")
 
@@ -79,6 +103,9 @@ class Session:
         "/find": "search",
         "/undo": "undo",
         "/replace": "replace",
+        "/related": "related",
+        "/web": "web",
+        "/sources": "show_sources",
     }
 
     def __init__(self, root, approve=confirm, interactive=True):
@@ -95,10 +122,13 @@ class Session:
         self.focus = ""
         self.pending_api = False
         self.editor = None
+        self.sources = []  # references behind the last answer, for its footer and /sources
+        self.pinned = []  # /web references for the next code request
 
     def forget(self):
         """Drop the previous answer, file focus and API draft, so a follow-up can't use them."""
         self.last_code = self.focus = ""
+        self.sources = []
         self.ocr_text = None
         self.pending_api = False
         self.program = None
@@ -163,6 +193,42 @@ class Session:
 
     def docs(self, rest):
         say(reference(rest))
+
+    def related(self, rest):
+        from .tools import examples
+
+        if not rest:
+            raise ValueError("Type a description after /related.")
+        with ui.working("Searching examples"):
+            found = examples(rest, named(rest) or "Python", 3)
+        if not found:
+            say("I didn’t find related examples.")
+        show_references(found)
+
+    def web(self, rest):
+        from .net import fetch  # the network code loads only when the user asks for a page
+
+        if not rest:
+            raise ValueError("Use /web followed by an https address, such as https://docs.python.org/3/.")
+        with ui.working("Fetching the page"):
+            refs = fetch(rest.strip('"'))
+        self.forget()
+        self.sources, self.pinned = refs, list(refs)
+        self.last_code = "\n\n".join(ref.code for ref in refs)
+        blocks = f"{len(refs)} code block{'s' if len(refs) > 1 else ''} at {refs[0].source}"
+        say(f"I found {blocks}. They're untrusted examples, and I never run them.", ui.ICON)
+        show_references(refs)
+        if assets.selected in assets.REFERENCE_MODELS:
+            say("\nYour next code request will use them as examples.")
+        if self.interactive:
+            ui.paint(("dim", "\nUse /save FILE to save this code. Keep its source and license with it."))
+
+    def show_sources(self, rest):
+        if not self.sources:
+            say("The last answer didn't use any sources. Use /web URL to see code from a page.")
+            return
+        say("Sources behind the last answer (untrusted, never run)")
+        show_references(self.sources)
 
     def list_files(self, rest):
         names = list(islice(self.ws.files(rest.strip('"') or ".", images=SIGNATURES), 101))
@@ -262,12 +328,14 @@ class Session:
         if not self.interactive:
             note = note.replace(" Ask “why” for a short walkthrough.", "")
         say(note, ui.ICON)
+        if not name:
+            ui.paint(("", "\n"), *ui.code(code, lang), ("", "\n"))
+        if self.sources:
+            footer(self.sources, code)
         if name:
             self.save(name, joined(before, code), before)
-        else:
-            ui.paint(("", "\n"), *ui.code(code, lang), ("", "\n"))
-            if self.interactive:
-                ui.paint(("dim", "Use /save FILE to review a file change."))
+        elif self.interactive:
+            ui.paint(("dim", "Use /save FILE to review a file change."))
 
     def file_command(self, cmd, rest):
         name, arg = unpack(rest)
@@ -347,11 +415,6 @@ class Session:
             return
         if low.startswith("/raw ") or low == "/raw":
             self.raw(line.partition(" ")[2])
-            return
-        if low.startswith("/related ") or low == "/related":
-            with ui.working("Searching examples"):
-                found = self.neural().related(line.partition(" ")[2])
-            say(found)
             return
         if self.raw_mode and not line.startswith("/"):
             self.raw(line)

@@ -9,6 +9,9 @@ REVISION = "3ccbe76288f668df4e31a998bca5e047c2dca21c"
 # Models the CLI offers, by the name /model and --model take: display name, repository, commit.
 MODELS = {"codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION)}
 DEFAULT = "codeseed-1.1"
+# Models trained with references in the prompt. CodeSeed 1.1 was not, so it answers without them.
+# CodeSeed 1.2 joins only if its evaluation shows that references help.
+REFERENCE_MODELS = set()
 selected = DEFAULT
 # Why the model files are unavailable, set after a failed or declined download. Later requests then
 # use only cached files instead of waiting on the network again, and show this reason.

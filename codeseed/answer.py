@@ -2,6 +2,7 @@
 
 import re
 
+from . import assets
 from .features import words
 from .language import Language
 from .program import Program
@@ -17,6 +18,8 @@ _CODE_REQUEST = re.compile(
 )
 # A question about languages, such as "what is the difference between java and python", is not a request for code.
 _QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
+# The least coverage for a local example to enter the prompt. Tune it on development splits only.
+TAU = 0.5
 
 
 def resolve_api(session, prompt, result):
@@ -51,18 +54,41 @@ def wants_code(prompt):
     return bool(_CODE_REQUEST.search(prompt))
 
 
+def references(session, prompt, lang):
+    """Pinned /web references, best fit first, then up to 2 local examples that cover the request well."""
+    pinned, session.pinned = session.pinned, []  # /web references serve the next code request only
+    if assets.selected not in assets.REFERENCE_MODELS:
+        return []
+    from . import tools
+
+    found = [r for r in tools.examples(prompt, lang) if r.score >= TAU][:2]
+    return sorted(pinned, key=lambda r: -tools.coverage(prompt, r)) + found
+
+
+def draft(session, prompt, lang="Python"):
+    """The Transformer's answer, from references when the selected model was trained to use them."""
+    refs = references(session, prompt, lang)
+    neural = session.neural()
+    if not refs:
+        return neural.propose(prompt, lang)
+    answer = neural.propose(prompt, lang, refs)
+    session.sources = list(neural.cited)
+    return answer
+
+
 def respond(session, prompt, lang=None):
     check_safety(prompt)
+    session.sources = []
     lang = lang or (None if _QUESTION.match(prompt) else named(prompt)) or "Python"
     if lang != "Python":
         # The intent model and API templates are Python only.
         session.program = None
         session.pending_api = False
-        return session.neural().propose(prompt, lang)
+        return draft(session, prompt, lang)
     if wants_code(prompt):
         session.program = None
         session.pending_api = False
-        return session.neural().propose(prompt)
+        return draft(session, prompt)
     if session.language is None:
         session.language = Language()
     if session.pending_api:
@@ -76,7 +102,7 @@ def respond(session, prompt, lang=None):
         "talk",
     ) and session.neural().prefers_code(prompt):
         session.program = None
-        return session.neural().propose(prompt)
+        return draft(session, prompt)
     if result.intent == "talk":
         if result.text and not result.text.startswith(("#", "def ", "@")):
             return result.text, None
@@ -86,7 +112,7 @@ def respond(session, prompt, lang=None):
         if len(names) == 1 or (names and len(prompt.split()) <= 8):
             return reference(prompt), None
         session.program = None
-        return session.neural().propose(prompt)
+        return draft(session, prompt)
     if result.intent == "missing":
         session.pending_api = True
         return "What type of record should the API store? You can include the fields too.", None
@@ -123,4 +149,4 @@ def respond(session, prompt, lang=None):
             "Here’s a function that takes a sequence of numbers. Check the order of operations against your requirements.",
             result.text,
         )
-    return session.neural().propose(prompt)
+    return draft(session, prompt)

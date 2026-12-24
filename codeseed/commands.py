@@ -17,6 +17,8 @@ Explore
   /explain [FILE]             Summarize Python structure or the last result
   /docs NAME                  Search local Python documentation
   /related PROMPT             Inspect related examples and project fixes
+  /web URL                    Fetch code examples from one https page
+  /sources                    Show the sources behind the last answer
 
 Create and edit
   /new FILE PROMPT            Generate a new file in its extension's language

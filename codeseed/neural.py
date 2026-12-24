@@ -20,6 +20,7 @@ from .transformer import BOS, EOS, SEP, Transformer
 # 0.20, 5 of 48; above 0.20, 3 of 98. So the score ranks drafts but does not prove them correct.
 DRAFT_NLL = 0.12
 UNSURE_NLL = 0.20
+REFUSAL = ("I can’t help", "I can't help")
 
 
 def draft_note(nll):
@@ -134,16 +135,6 @@ class Neural:
             self._index = self.reference_index()
         return self._index.search(prompt, count)
 
-    def related(self, prompt):
-        from .references import describe
-
-        if not prompt.strip():
-            raise ValueError("Type a description after /related.")
-        matches = self.search(prompt)
-        if not matches:
-            return "No matching examples in the training corpus."
-        return "\n\n".join(describe(r) for score, r in matches)
-
     def prefers_code(self, prompt):
         """Check a competing code hypothesis before a specialist takes over."""
         hits = self.search(prompt, 1)
@@ -173,14 +164,51 @@ class Neural:
         parts = losses.split(selected.sum(1).tolist())
         return [float(0.5 * p.mean() + 0.5 * p[:8].mean()) for p in parts]
 
-    def propose(self, prompt, language="Python"):
-        """Always decode first. Use related evidence to check the generated answer."""
+    def with_references(self, prompt, language, refs):
+        """A draft generated from the request and its references, or None when it isn't worth showing."""
+        from .skills import check_code
+        from .tools import context
+
+        text = context(prompt, refs, self.tok)
+        # context() leaves out a reference that doesn't fit, so only those in the prompt are cited.
+        used = tuple(
+            r for r in refs[:2] if (f"Reference: {r.title[:120]}\n" + r.code.partition("\n")[0]) in text
+        )
+        if not used:
+            return None
+        generated = self.generate(text)
+        answer = generated.text.strip()
+        if answer.startswith(REFUSAL):
+            return answer, None
+        # shortcut: reuses DRAFT_NLL; copying lowers NLL, so calibrate a DRAFT_NLL_REF on dev data first
+        if not (generated.ended and answer and generated.nll < DRAFT_NLL):
+            return None
+        try:
+            tree = check_code(answer, language)
+        except ValueError:
+            return None
+        if tree is not None and not tree.body:
+            return None
+        self.cited = used
+        count = f"{len(used)} example{'s' if len(used) > 1 else ''}"
+        return f"This draft used {count}. Review it before running.", answer
+
+    def propose(self, prompt, language="Python", refs=()):
+        """Always decode first. Use related evidence to check the generated answer.
+
+        With references, a confident draft generated from them comes first, and self.cited holds the
+        references in its prompt. Otherwise the request is answered without them, as below.
+        """
         from .references import describe
         from .skills import check_code, parse_python
 
+        if refs:
+            self.cited = ()
+            if found := self.with_references(prompt, language, refs):
+                return found
         generated = self.generate(prompt)
         answer = generated.text.strip()
-        if answer.startswith(("I can’t help", "I can't help")):
+        if answer.startswith(REFUSAL):
             # The model's own refusal is an answer, not code to show or save.
             return answer, None
         valid = generated.ended and bool(answer)
