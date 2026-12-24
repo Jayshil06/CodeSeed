@@ -14,9 +14,18 @@ from tokenizers import Tokenizer
 from .assets import asset
 from .transformer import BOS, EOS, SEP, Transformer
 
-# Mean surprisal per generated token below which an unverified draft is shown. With CodeSeed 1.1,
-# correct Python drafts scored 0.02-0.09 and wrong ones 0.14 or more.
+# Mean surprisal per generated token. Below DRAFT_NLL a Python draft is shown as unverified, and up to
+# UNSURE_NLL with a stronger warning. Measured with CodeSeed 1.1 on MBPP's sanitized prompt, validation
+# and train splits (never the test split): below 0.12, 5 of 10 drafts passed their tests; from 0.12 to
+# 0.20, 5 of 48; above 0.20, 3 of 98. So the score ranks drafts but does not prove them correct.
 DRAFT_NLL = 0.12
+UNSURE_NLL = 0.20
+
+
+def draft_note(nll):
+    if nll < DRAFT_NLL:
+        return "This is an unverified Transformer draft. Check that the function matches your request."
+    return "The model wasn't sure about this draft. Test it carefully before you rely on it."
 
 
 @dataclass(frozen=True)
@@ -194,6 +203,8 @@ class Neural:
             )
         hits = self.search(prompt, 8)
         if not hits:
+            if valid and generated.nll < UNSURE_NLL:
+                return draft_note(generated.nll), answer
             return (
                 "I could not connect that request to the Python tasks I know. Can you include an example input and the expected result?",
                 None,
@@ -253,6 +264,8 @@ class Neural:
                 + describe(first),
                 None,
             )
+        if valid and generated.nll < UNSURE_NLL:
+            return draft_note(generated.nll), answer
         return "I could not verify a complete answer. A related topic is “" + first[
             "title"
         ] + "”. Can you share a small input and your expected output?", None

@@ -62,6 +62,22 @@ class GenerationRules(unittest.TestCase):
         self.assertTrue(similar.ended)
         self.assertFalse(similar.repeated)
 
+    def test_unsure_drafts_are_shown_with_a_warning(self):
+        neural = Neural.__new__(Neural)
+        code = "def add_numbers(a, b):\n    return a + b"
+        weak = (0.1, {"project": "CodeSeed", "kind": "function", "title": "other task", "answer": "x"})
+        for hits in ([], [weak]):
+            for nll, shown in ((0.15, True), (0.5, False)):
+                with (
+                    self.subTest(hits=len(hits), nll=nll),
+                    patch.object(Neural, "generate", return_value=Completion(code, True, nll, 9)),
+                    patch.object(Neural, "search", return_value=hits),
+                ):
+                    note, answer = neural.propose("write a function that adds two numbers")
+                    self.assertEqual(answer, code if shown else None)
+                    if shown:
+                        self.assertIn("wasn't sure", note)
+
     def test_model_refusal_is_not_code(self):
         refusal = "I can’t help with code that harms people, steals data or breaks into systems."
         neural = Neural.__new__(Neural)
