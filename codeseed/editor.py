@@ -16,6 +16,7 @@ from prompt_toolkit.keys import Keys
 from prompt_toolkit.output import create_output
 from prompt_toolkit.styles import Style
 
+from .commands import EXISTING_FILE_COMMANDS
 from .paste import clean_text, clipboard
 from .ui import PROMPT, STYLES
 
@@ -46,7 +47,7 @@ class Suggest(Completer):
             for item, note in self.commands.items():
                 if cmd.startswith("/") and item.startswith(cmd.lower()):
                     yield Completion(item, -len(cmd), display_meta=note)
-        elif cmd.lower() in ("/read", "/explain", "/fix", "/append", "/replace", "/write"):
+        elif cmd.lower() in EXISTING_FILE_COMMANDS:
             if '"' in name[1:] or (" " in name and not name.startswith('"')):
                 return
             # shortcut: offers the first 300 files like /find, search by prefix for larger projects

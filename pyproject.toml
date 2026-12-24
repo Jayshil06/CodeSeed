@@ -42,7 +42,7 @@ test = ["fastapi", "email-validator", "httpx"]
 version = {attr = "codeseed.__version__"}
 
 [project.scripts]
-codeseed = "codeseed.assistant:main"
+codeseed = "codeseed.cli:main"
 
 [tool.setuptools]
 packages = ["codeseed"]

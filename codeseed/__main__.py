@@ -3,7 +3,7 @@ import shutil
 import sys
 import sysconfig
 
-from .assistant import main
+from .cli import main
 
 
 def path_hint():
