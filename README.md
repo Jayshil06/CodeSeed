@@ -8,11 +8,13 @@ A small coding assistant for your terminal. It writes short Python code, with ex
 
 ## Quick start
 
-You need [Python](https://www.python.org/downloads/) 3.10 or newer. Install CodeSeed with pip:
+You need [Python](https://www.python.org/downloads/) 3.10 or newer on Windows, Linux or a Mac with Apple silicon. PyTorch no longer makes builds for Intel Macs. Install CodeSeed with pip:
 
 ```sh
 pip install codeseed
 ```
+
+On Linux, install the CPU build of PyTorch first, which skips several GB of GPU libraries that CodeSeed doesn't use: `pip install torch --index-url https://download.pytorch.org/whl/cpu`. If you installed CodeSeed 1.0 from source, run `pip uninstall codeseed-local` first.
 
 Or with npm, which keeps CodeSeed and its Python packages in their own folder, `~/.codeseed`:
 
@@ -20,13 +22,15 @@ Or with npm, which keeps CodeSeed and its Python packages in their own folder, `
 npm install -g codeseed-cli
 ```
 
-Either way PyTorch is installed too, so the first install can take a few minutes. Then open your project folder in a terminal and start CodeSeed:
+The npm package is `codeseed-cli`. The npm package called `codeseed` is a different tool.
+
+pip installs PyTorch along with CodeSeed, and npm installs it the first time you run `codeseed`, so either way the first setup can take a few minutes. Then open your project folder in a terminal and start CodeSeed:
 
 ```sh
 codeseed
 ```
 
-The first start asks before it downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) (about 245 MB). Answer `y` and CodeSeed works offline after that. Answer `n` and nothing is downloaded; CodeSeed asks again the next time you start it.
+The first start asks before it downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) (about 245 MB). Answer `y` and CodeSeed works offline after that. Answer `n` and nothing is downloaded; CodeSeed asks again the next time you start it. In scripts and CI, `codeseed --yes` downloads it without asking.
 
 **Windows says `codeseed` is not recognized?** pip put the command in a Python `Scripts` folder that is not on your PATH. Run `python -m codeseed` instead; it prints the folder to add to PATH. Or install with npm, which sets up the command for you, or with [pipx](https://pipx.pypa.io): `python -m pip install --user pipx`, `python -m pipx ensurepath`, open a new terminal, then `pipx install codeseed`.
 
