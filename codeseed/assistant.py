@@ -600,7 +600,8 @@ class Session:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="CodeSeed | local coding assistant")
+    # Python 3.14 would otherwise show the script's full path as the program name.
+    parser = argparse.ArgumentParser(prog="codeseed", description="CodeSeed | local coding assistant")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument(
         "--raw", action="store_true", help="send prompts directly to the Transformer"

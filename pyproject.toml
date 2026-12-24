@@ -9,7 +9,25 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{name = "Jayshil06"}]
-dependencies = ["prompt-toolkit==3.0.53","wcwidth==0.9.6","torch>=2.6","numpy","tokenizers==0.22.2","huggingface-hub"]
+# Ranges, not exact pins, so installing CodeSeed into an existing environment doesn't downgrade other tools.
+# tokenizers 1.0 changed its API; 0.22 and 0.23 give identical tokens for CodeSeed's tokenizers.
+dependencies = ["prompt-toolkit>=3.0.53,<4","wcwidth>=0.9.6","torch>=2.6","numpy","tokenizers>=0.22.2,<1","huggingface-hub"]
+keywords = ["coding assistant", "cli", "code generation", "local", "offline"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Topic :: Software Development :: Code Generators",
+]
 requires-python = ">=3.10"
 description = "CodeSeed: a small coding assistant for your terminal that runs on your own computer"
 

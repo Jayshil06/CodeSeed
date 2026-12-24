@@ -356,6 +356,24 @@ class CLITests(unittest.TestCase):
                 assets.asset("config.json")
             self.assertIs(fetch.call_args.kwargs["token"], False)
 
+    def test_failed_download_is_not_retried(self):
+        with (
+            patch("huggingface_hub.hf_hub_download", side_effect=OSError("offline")) as fetch,
+            patch.object(assets, "local", return_value=None),
+            patch.object(assets, "offline", False),
+        ):
+            with self.assertRaisesRegex(ValueError, "internet connection"):
+                assets.download()
+            self.assertTrue(assets.offline)
+            with self.assertRaisesRegex(ValueError, "internet connection"):
+                assets.asset("bpe.json")
+            self.assertTrue(fetch.call_args.kwargs["local_files_only"])
+        err = StringIO()
+        with patch("sys.argv", ["codeseed", "--bad-flag"]), redirect_stderr(err):
+            with self.assertRaises(SystemExit):
+                main()
+        self.assertTrue(err.getvalue().startswith("usage: codeseed "), err.getvalue())
+
     def test_file_commands_work_without_the_model(self):
         (self.root / "a.py").write_text("x = 1\n")
         with (

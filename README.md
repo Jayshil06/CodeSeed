@@ -8,7 +8,7 @@ A small coding assistant for your terminal. It writes short Python code, with ex
 
 ## Quick start
 
-You need [Python](https://www.python.org/downloads/) 3.10 or newer on Windows, Linux or a Mac with Apple silicon. PyTorch no longer makes builds for Intel Macs. Install CodeSeed with pip:
+You need [Python](https://www.python.org/downloads/) 3.10 or newer on Windows, Linux or a Mac with Apple silicon. PyTorch no longer makes builds for Intel Macs, and on Windows on Arm you need the x64 version of Python. Install CodeSeed with pip:
 
 ```sh
 pip install codeseed
@@ -67,6 +67,10 @@ CodeSeed shows you each change and asks before saving. It never runs the code it
 | `codeseed` is not recognized | Run `python -m codeseed`, which shows the folder to add to PATH. Or open a new terminal and activate your virtual environment if you used one |
 | The model does not download | Start `codeseed` again, answer `y` when it asks, and check your internet connection |
 | Reading images fails on macOS or Linux | Install Tesseract with English data. On Linux, also install `wl-clipboard` or `xclip` |
+
+## Uninstall
+
+Run `pip uninstall codeseed`, or `npm uninstall -g codeseed-cli` and then delete the `.codeseed` folder in your home folder. The model stays in the Hugging Face cache, in `.cache/huggingface/hub/models--jayshil06--CodeSeed-1` in your home folder. Delete that folder to remove it too.
 
 ## Good to know
 

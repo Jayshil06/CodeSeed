@@ -10,6 +10,8 @@ REVISION = "3ccbe76288f668df4e31a998bca5e047c2dca21c"
 MODELS = {"codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION)}
 DEFAULT = "codeseed-1.1"
 selected = DEFAULT
+# Set after a failed download, so later requests use only cached files instead of waiting on the network again.
+offline = False
 NAMES = (
     "transformer.pt",
     "bpe.json",
@@ -55,7 +57,7 @@ def asset(name):
     _, repo, revision = MODELS[selected]
     try:
         # Files cached for an exact commit are returned without using the network.
-        return Path(fetch(repo, name, revision=revision, token=False))
+        return Path(fetch(repo, name, revision=revision, token=False, local_files_only=offline))
     except Exception as exc:
         raise ValueError(
             "I couldn't download the model files. Check your internet connection and try again."
@@ -63,8 +65,13 @@ def asset(name):
 
 
 def download():
-    for name in NAMES:
-        asset(name)
+    global offline
+    try:
+        for name in NAMES:
+            asset(name)
+    except ValueError:
+        offline = True
+        raise
 
 
 def choose(key):

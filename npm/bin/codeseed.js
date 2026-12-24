@@ -27,6 +27,7 @@ function python() {
     const check = spawnSync(cmd, [...pre, "-c", "import sys; print(sys.version_info >= (3, 10))"], { encoding: "utf8" });
     if (check.status === 0 && check.stdout.trim() === "True") return [cmd, ...pre];
   }
+  if (env) fail(`CODESEED_PYTHON is set to ${env}, but that couldn't be run as Python 3.10 or newer.`);
   fail("CodeSeed needs Python 3.10 or newer. Install it from https://www.python.org/downloads/ and try again.");
 }
 
@@ -67,7 +68,7 @@ function install() {
     }
   }
   // PyPI's PyTorch for Linux bundles several GB of CUDA libraries. CodeSeed only uses the CPU.
-  if (process.platform === "linux" && process.arch === "x64") {
+  if (process.platform === "linux" && ["x64", "arm64"].includes(process.arch)) {
     pip("torch", "--index-url", "https://download.pytorch.org/whl/cpu");
   }
   // CODESEED_PACKAGE can name a local wheel, for testing a release before it is published.
