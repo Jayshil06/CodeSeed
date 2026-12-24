@@ -26,7 +26,7 @@ python training/train.py --run runs/base --epochs 3 --pretrain 1 --context 160 -
 python training/adapt.py
 python training/train.py --run runs/focus --start runs/base/epoch3.pt --extra data/adaptation.jsonl --epochs 2 --pretrain 0 --threads 7 --batch 1664 --context 160 --local 4000 --replay 900 --lr 0.00065
 python training/memory.py
-python build.py runs/focus/epoch2.pt --out candidate.pyz
+python make_pyz.py runs/focus/epoch2.pt --out candidate.pyz
 python candidate.pyz --raw "implement binary search"
 ```
 
@@ -46,7 +46,7 @@ To continue the included checkpoint with personal.jsonl as the additional instru
 ```text
 hf download jayshil06/CodeSeed-1 transformer.pt bpe.json --local-dir codeseed
 python training/train.py --run runs/personal --start codeseed/transformer.pt --extra personal.jsonl --pretrain 0 --epochs 2 --lr 0.0003
-python build.py runs/personal/epoch2.pt --out personal.pyz
+python make_pyz.py runs/personal/epoch2.pt --out personal.pyz
 python personal.pyz --raw "how do I triple n"
 ```
 
