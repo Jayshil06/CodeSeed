@@ -37,7 +37,7 @@ _FULL = {
     "Shell": "bash|zsh",
 }
 _SHORT = {"Python": "py", "JavaScript": "js", "TypeScript": "ts", "C": "c", "Go": "go", "Shell": "sh|shell"}
-_NOUN = r"(?= (?:code|program|function|script|snippet|version|class|method|command|file)s?\b)"
+_NOUN = r"(?= (?:code|program(?:ming)?|function|script|snippet|version|class|method|command|file)s?\b)"
 _MENTION = [
     (
         name,
@@ -69,6 +69,9 @@ _CONVERT = re.compile(r"\b(?:convert|translate|port|rewrite)\b.*?\b(?:in)?to (go
 _SHORT_NAMES = {"go": "Go", "c": "C", "js": "JavaScript", "ts": "TypeScript", "sh": "Shell", "py": "Python"}
 
 
+_SHORT_FORMS = {form for forms in _SHORT.values() for form in forms.split("|")}
+
+
 def named(prompt):
     """Return the language a request asks for, preferring one after "in", "to" or "using"."""
     # "convert this python code to go": a short name counts after "to" in a conversion.
@@ -76,6 +79,9 @@ def named(prompt):
     if convert:
         return _SHORT_NAMES[convert[1].lower()]
     found = sorted((m.start(), m[0].lower(), lang) for lang, p in _MENTION for m in p.finditer(prompt))
+    # A full name such as Python beats a short form, which may be a variable: "remove c from the string".
+    full = [f for f in found if f[1].split()[-1] not in _SHORT_FORMS]
+    found = full or found
     target = [lang for _, text, lang in found if text.startswith(("in ", "into ", "to ", "using "))]
     return (target or [lang for _, _, lang in found] or [None])[0]
 

@@ -5,9 +5,16 @@ import re
 from .features import words
 from .language import Language
 from .program import Program
-from .reference import reference
+from .reference import match, reference
 from .skills import check_safety, check_support, named, validate
 
+# A request for a function, class or script, one that names a function, or one with tests to pass is for code.
+# The intent model's docs, API and pipeline templates answer other tasks, so these requests skip it.
+_CODE_REQUEST = re.compile(
+    r"\b(?:write|implement|create|define|code|make|give me)\b.{0,40}?\b(?:functions?|methods?|class(?:es)?|programs?|scripts?)\b"
+    r"|\bdef \w+\(|`\w+\(|\bfunction `\w+|your code should pass",
+    re.I | re.S,
+)
 # A question about languages, such as "what is the difference between java and python", is not a request for code.
 _QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
 
@@ -40,6 +47,10 @@ def resolve_api(session, prompt, result):
     return revised
 
 
+def wants_code(prompt):
+    return bool(_CODE_REQUEST.search(prompt))
+
+
 def respond(session, prompt, lang=None):
     check_safety(prompt)
     lang = lang or (None if _QUESTION.match(prompt) else named(prompt)) or "Python"
@@ -48,6 +59,10 @@ def respond(session, prompt, lang=None):
         session.program = None
         session.pending_api = False
         return session.neural().propose(prompt, lang)
+    if wants_code(prompt):
+        session.program = None
+        session.pending_api = False
+        return session.neural().propose(prompt)
     if session.language is None:
         session.language = Language()
     if session.pending_api:
@@ -66,7 +81,12 @@ def respond(session, prompt, lang=None):
         if result.text and not result.text.startswith(("#", "def ", "@")):
             return result.text, None
     if result.intent == "docs":
-        return reference(prompt), None
+        # Docs answer a request that names a Python object, or a short question about one.
+        names = match(prompt)
+        if len(names) == 1 or (names and len(prompt.split()) <= 8):
+            return reference(prompt), None
+        session.program = None
+        return session.neural().propose(prompt)
     if result.intent == "missing":
         session.pending_api = True
         return "What type of record should the API store? You can include the fields too.", None

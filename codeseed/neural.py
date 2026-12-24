@@ -1,8 +1,10 @@
 """Native causal language-model inference. The raw path uses only tokens, weights and input."""
 
+import ast
 import hashlib
 import io
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -37,6 +39,16 @@ def looped(tokens, copies=4, longest=40):
         if len(set(tail)) > 4 and all(
             tokens[-(i + 1) * period : -i * period] == tail for i in range(1, copies)
         ):
+            return True
+    return False
+
+
+def names_request(tree, prompt):
+    """Whether the draft defines a function whose name the request spells out, such as reverse_string."""
+    words = set(re.findall(r"[a-z0-9]+", prompt.lower()))
+    for node in getattr(tree, "body", ()):
+        parts = re.findall(r"[a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", getattr(node, "name", "")).lower())
+        if isinstance(node, ast.FunctionDef) and len(parts) >= 2 and set(parts) <= words:
             return True
     return False
 
@@ -202,6 +214,13 @@ class Neural:
             # A confident draft of its own beats a retrieved task the model finds far less likely,
             # such as "two sum" for "multiply two numbers".
             if valid and generated.nll < DRAFT_NLL and generated.nll <= nll / 2:
+                return (
+                    "This is an unverified Transformer draft. Check that the function matches your request.",
+                    answer,
+                )
+            # The model's own draft of the function the request describes beats a stored answer to a
+            # different task, such as reverse_words for "reverse a string".
+            if valid and names_request(tree, prompt):
                 return (
                     "This is an unverified Transformer draft. Check that the function matches your request.",
                     answer,

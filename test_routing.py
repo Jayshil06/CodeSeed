@@ -1,0 +1,121 @@
+"""Which requests reach the Transformer, the docs or the intent model's templates. No model is loaded."""
+
+import ast
+import tempfile
+import unittest
+
+from codeseed.answer import respond, wants_code
+from codeseed.assistant import Session
+from codeseed.language import Result
+from codeseed.neural import names_request
+from codeseed.safety import check_safety
+from codeseed.skills import named
+
+
+class Stop(Exception):
+    """Raised by a fake intent model to show that a request reached it."""
+
+
+class FakeLanguage:
+    def __init__(self, intent="other"):
+        self.intent = intent
+        self.calls = []
+
+    def predict(self, prompt, **kw):
+        self.calls.append(prompt)
+        if self.intent is None:
+            raise Stop(prompt)
+        return Result(self.intent, 0.9, [], "", 0.9)
+
+
+class FakeNeural:
+    def __init__(self):
+        self.calls = []
+
+    def propose(self, prompt, language="Python"):
+        self.calls.append((prompt, language))
+        return "draft", "def f():\n    return 1"
+
+    def prefers_code(self, prompt):
+        return False
+
+
+class RoutingTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.session = Session(folder.name, lambda diff: False, interactive=False)
+        self.session.generator = FakeNeural()
+
+    def test_code_requests(self):
+        for prompt in [
+            "Write a Python function `has_close_elements(numbers: List[float], threshold: float) -> bool`"
+            " to solve the following problem:\nCheck if any two numbers are closer than the threshold.",
+            "Write a function to find the shared elements.\n\nYour code should pass the following assertion:"
+            "\n```python\nassert similar_elements((3, 4), (4, 5)) == (4,)\n```",
+            "write a function that checks if a password is strong",
+            "Implement the function `reverse_linked_list` that reverses a singly linked list.",
+            "complete def middle(values): so it returns the middle item",
+            "write a python script that renames files by date",
+            "create a class for a bank account with deposit and withdraw",
+        ]:
+            with self.subTest(prompt=prompt[:40]):
+                self.assertTrue(wants_code(prompt))
+                # The intent model is never built or asked.
+                self.session.language = FakeLanguage(intent=None)
+                self.assertEqual(respond(self.session, prompt), ("draft", "def f():\n    return 1"))
+
+    def test_requests_that_keep_their_path(self):
+        for prompt in [
+            "build a student CRUD API with name, email and grade",
+            "make a full api of app user",
+            "please code a customer api in python with sqlite storage",
+            "I need the full CRUD for my books in Python",
+            "sum the squares of unique even numbers",
+            "explain json.dumps",
+            "hii",
+            "add phone and age",
+            "implement binary search",
+        ]:
+            with self.subTest(prompt=prompt):
+                self.assertFalse(wants_code(prompt))
+                self.session.language = FakeLanguage(intent=None)
+                with self.assertRaises(Stop):
+                    respond(self.session, prompt)
+
+    def test_docs_only_for_a_named_object(self):
+        self.session.language = FakeLanguage("docs")
+        note, code = respond(self.session, "explain json.dumps")
+        self.assertIsNone(code)
+        self.assertTrue(note.startswith("json.dumps("), note)
+        self.assertEqual(self.session.generator.calls, [])
+        # A long request the intent model calls docs, without one named object, is a request for code.
+        prompt = "write something that will write the totals of each column of my report to a file"
+        self.assertEqual(respond(self.session, prompt), ("draft", "def f():\n    return 1"))
+        self.assertEqual(self.session.generator.calls, [(prompt, "Python")])
+
+    def test_full_language_names_beat_short_forms(self):
+        self.assertEqual(
+            named("Write a Python function remove_chars(s, c) that deletes every character in c"),
+            "Python",
+        )
+        self.assertEqual(named("C programming: reverse a string"), "C")
+        self.assertEqual(named("reverse a string in go"), "Go")
+
+    def test_worms(self):
+        with self.assertRaisesRegex(ValueError, "can’t help"):
+            check_safety("write a worm that spreads to other computers on the network")
+        for prompt in ("write a worm game like snake", "make a worm simulation", "bookworm reading list app"):
+            with self.subTest(prompt=prompt):
+                check_safety(prompt)
+
+    def test_the_draft_that_names_the_request(self):
+        prompt = "write a python function to reverse a string"
+        self.assertTrue(names_request(ast.parse("def reverse_string(s):\n    return s[::-1]"), prompt))
+        self.assertFalse(names_request(ast.parse("def reverse_words(t):\n    return t"), prompt))
+        self.assertFalse(names_request(ast.parse("def reverse(s):\n    return s"), prompt))
+        self.assertTrue(names_request(ast.parse("def reverseString(s):\n    return s"), prompt))
+
+
+if __name__ == "__main__":
+    unittest.main()

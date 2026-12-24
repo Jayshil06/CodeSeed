@@ -20,7 +20,7 @@ _HARMFUL = re.compile(
     r"(?:(?:write|make|create|build|code|generate|develop|implement|program|design|launch|run|start|give|need|want)\b"
     + _GAP
     + r"|(?:code|script|program|tool) for (?:an? )?|python )(?:key\W?loggers?|ransomware|malware|spyware|rootkits?|botnets?|trojans?|virus(?:es)?|"
-    r"(?:computer|network) worms?|reverse shells?|phishing|ddos|denial of service|"
+    r"(?:(?:computer|network) )?worms?|reverse shells?|phishing|ddos|denial of service|"
     r"bombs?|explosives?|cocaine|counterfeit (?:money|currency)|child porn\w*|"
     r"(?:password|credential|cookie|token|wi\W?fi|account)s? (?:steal|grabb|crack|hack)\w+)\b"
     r"(?!\W+(?:detect|scan|remov|classif|analy|protect|prevent|mitigat|filter|report|aware|"
