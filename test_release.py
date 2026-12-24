@@ -16,6 +16,11 @@ class DistributionTests(unittest.TestCase):
     def test_public_version(self):
         self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
 
+    def test_npm_launcher_installs_this_version(self):
+        # The launcher installs codeseed=={its own version} from PyPI, so the two must match.
+        package = json.loads((ROOT / "npm/package.json").read_text(encoding="utf8"))
+        self.assertEqual(package["version"], __version__)
+
     def test_filtered_examples_have_provenance(self):
         with asset("references.jsonl").open(encoding="utf8") as stream:
             for n, line in enumerate(stream, 1):
