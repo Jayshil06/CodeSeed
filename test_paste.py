@@ -53,6 +53,9 @@ class PasteTests(unittest.TestCase):
         with patch("codeseed.editor.clipboard", side_effect=[b"one", "please read", b"two"]):
             self.assertEqual(self.read("\x1bv\x16\x1bV"), ("please read", [b"one", b"two"]))
 
+    def test_ctrl_j_adds_a_line(self):
+        self.assertEqual(self.read("one\ntwo"), ("one\ntwo", []))
+
     def test_failure_leaves_buffer(self):
         with patch("codeseed.editor.clipboard", side_effect=ValueError("Empty")):
             self.assertEqual(self.read("hello\x1bv"), ("hello", []))
@@ -77,8 +80,10 @@ class PasteTests(unittest.TestCase):
     def test_ctrl_c_clears_the_line_then_closes(self):
         with patch("codeseed.editor.clipboard", return_value=b"one"):
             self.assertEqual(self.read("draft\x1bv\x03done"), ("done", []))
+        # One Ctrl+C on an empty line only warns. A second one quits.
+        self.assertEqual(self.read("\x03hi"), ("hi", []))
         with self.assertRaises(KeyboardInterrupt):
-            self.read("\x03")
+            self.read("\x03\x03")
 
     def test_history_skips_file_content_and_attachments(self):
         with patch("codeseed.editor.clipboard", return_value=b"one"):

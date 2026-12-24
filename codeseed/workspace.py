@@ -44,6 +44,9 @@ EXTENSIONS = {
     ".sh",
     ".csv",
     ".php",
+    ".hpp",
+    ".cc",
+    ".bash",
     ".kt",
     ".swift",
 }

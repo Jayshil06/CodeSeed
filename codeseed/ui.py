@@ -2,10 +2,15 @@
 
 import keyword
 import re
+import shutil
 import sys
+import textwrap
 import threading
 import time
 from contextlib import contextmanager
+from functools import lru_cache
+
+from wcwidth import wcswidth
 
 from .workspace import visible
 
@@ -30,14 +35,39 @@ STYLES = {
     "number": "ansicyan",
     "bottom-toolbar": "noreverse ansibrightblack",
 }
-PYTHON = re.compile(
-    r"(?P<comment>#[^\n]*)"
-    r"|(?P<string>\b[rRbBfFuU]{1,2}(?=['\"])|\"\"\"[\s\S]*?(?:\"\"\"|\Z)|'''[\s\S]*?(?:'''|\Z)"
-    r"|\"(?:\\.|[^\"\\\n])*\"?|'(?:\\.|[^'\\\n])*'?)"
-    r"|(?P<name>(?<=\bdef )\w+|(?<=\bclass )\w+)"
-    rf"|(?P<keyword>\b(?:{'|'.join(keyword.kwlist)})\b)"
-    r"|(?P<number>\b\d[\w.]*)"
-)
+_C = "break case const continue default do else enum for if return static struct switch void while"
+_JS = "async await catch class export extends false finally function import let new null of super this throw true try typeof var yield"
+KEYWORDS = {
+    "Python": " ".join(keyword.kwlist),
+    "JavaScript": f"{_C} {_JS}",
+    "TypeScript": f"{_C} {_JS} as implements interface private public readonly type",
+    "Java": f"{_C} boolean catch class extends final finally import int new null package private public this throw throws true false try",
+    "C": f"{_C} char double extern float goto int long sizeof typedef union unsigned NULL",
+    "C++": f"{_C} auto bool char class double int namespace new nullptr private public template this throw true false try using virtual",
+    "C#": f"{_C} bool class foreach int namespace new null private public string this throw true false try using var",
+    "Go": "break case chan const continue default defer else for func go if import interface map nil package range return select struct switch type var",
+    "Rust": "as break const continue else enum false fn for if impl in let loop match mod mut pub return self Self struct trait true use where while",
+    "PHP": f"{_C} {_JS} array echo elseif foreach public private",
+    "Shell": "case do done elif else esac export fi for function if in local return then until while",
+}
+_DEFINES = {"Python": "def class", "Go": "func type", "Rust": "fn struct enum trait"}
+_STRING = r"\"(?:\\.|[^\"\\\n])*\"?|'(?:\\.|[^'\\\n])*'?"
+_PY_STRING = r"\b[rRbBfFuU]{1,2}(?=['\"])|\"\"\"[\s\S]*?(?:\"\"\"|\Z)|'''[\s\S]*?(?:'''|\Z)|" + _STRING
+
+
+@lru_cache
+def pattern(language):
+    c_comment = r"//[^\n]*|/\*[\s\S]*?(?:\*/|\Z)"
+    comment = {"Python": "#[^\n]*", "Shell": "#[^\n]*", "PHP": "#[^\n]*|" + c_comment}.get(
+        language, c_comment
+    )
+    string = _PY_STRING if language == "Python" else _STRING + r"|`[^`]*`?"
+    names = "|".join(rf"(?<=\b{w} )\w+" for w in _DEFINES.get(language, "class function struct").split())
+    words = "|".join(map(re.escape, KEYWORDS[language].split()))
+    return re.compile(
+        rf"(?P<comment>{comment})|(?P<string>{string})|(?P<name>{names})"
+        rf"|(?P<keyword>\b(?:{words})\b)|(?P<number>\b\d[\w.]*)"
+    )
 
 
 def terminal():
@@ -74,15 +104,22 @@ def paint(*parts):
 def say(text, mark="", style="leaf"):
     """Print a message. The mark is decoration and only appears in a terminal."""
     if mark and terminal():
-        paint((style, mark + " "), ("", text))
+        # Wrap the first paragraph at word boundaries. Code after it keeps its lines.
+        head, sep, rest = str(text).partition("\n")
+        pad = " " * (wcswidth(mark) + 1)
+        width = shutil.get_terminal_size().columns - 1
+        head = textwrap.fill(
+            head, width, initial_indent=pad, subsequent_indent=pad, break_long_words=False, break_on_hyphens=False
+        )[len(pad) :]
+        paint((style, mark + " "), ("", head + sep + rest))
     else:
         paint(("", text))
 
 
-def python(text):
+def code(text, language="Python"):
     parts = []
     end = 0
-    for match in PYTHON.finditer(text):
+    for match in pattern(language).finditer(text):
         parts += [("", text[end : match.start()]), (match.lastgroup, match[0])]
         end = match.end()
     return [*parts, ("", text[end:])]
@@ -118,16 +155,17 @@ def commands(text):
     return parts
 
 
-def banner(version, mode, root):
+def banner(version, mode, root, model):
     if terminal() is None:
-        say(f"{ICON} CodeSeed {version}  /  {mode}\nProject: {root}\nTry /help for commands.")
+        say(f"{ICON} CodeSeed v{version}  /  {mode}\nModel: {model}\nProject: {root}\nTry /help for commands.")
         return
     print()
     for i, line in enumerate(LOGO.splitlines()):
         paint(("leaf", f"  {ICON if i == 1 else '  '}  {line}"))
-    paint(("dim", f"\n  {mode}  ·  v{version}"))
+    paint(("dim", f"\n  CodeSeed  ·  {mode}  ·  v{version}"))
+    paint(("dim", "  Model    "), ("", model), ("dim", "  ·  /model to change"))
     paint(("dim", "  Project  "), ("", root))
-    paint(("dim", "  Start    "), ("", "Describe some Python, or try "), ("leaf", "/examples"))
+    paint(("dim", "  Start    "), ("", "Describe some code, or try "), ("leaf", "/examples"))
 
 
 @contextmanager
@@ -148,7 +186,7 @@ def working(label):
         frame = 0
         while not done.wait(0.25):
             clear()
-            output.write(f"{'🌱🌿🍃'[frame // 2 % 3]} {label} {time.monotonic() - start:.0f}s")
+            output.write(f"{'🌱🌿🍃'[frame // 2 % 3]} {label} {time.monotonic() - start:.0f}s  ·  Ctrl+C to stop")
             output.flush()
             frame += 1
 

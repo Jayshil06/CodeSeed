@@ -3,6 +3,7 @@
 import hashlib
 import io
 import math
+from collections import Counter
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -12,6 +13,10 @@ from tokenizers import Tokenizer
 
 from .assets import asset
 from .transformer import BOS, EOS, SEP, Transformer
+
+# Mean surprisal per generated token below which an unverified draft is shown. With CodeSeed 1.1,
+# correct Python drafts scored 0.02-0.09 and wrong ones 0.14 or more.
+DRAFT_NLL = 0.12
 
 
 @dataclass(frozen=True)
@@ -55,12 +60,13 @@ class Neural:
         return [BOS, *ids, SEP]
 
     @torch.inference_mode()
-    def generate(self, prompt, limit=160):
+    def generate(self, prompt, limit=320):
         ids = self.prefix(prompt)
         generated = []
         losses = []
         cache = None
         ended = False
+        seen = Counter()
         for _ in range(min(limit, self.net.context - len(ids) + 1)):
             logits, cache = self.net.step(torch.tensor([ids]), cache)
             token = int(logits[0].argmax())
@@ -69,6 +75,12 @@ class Neural:
                 ended = token == EOS
                 break
             generated.append(token)
+            # A small model can loop. The fourth copy of the same 12 tokens ends the answer as incomplete.
+            if len(generated) >= 12:
+                gram = tuple(generated[-12:])
+                seen[gram] += 1
+                if seen[gram] == 4:
+                    break
             ids = [token]
         return Completion(
             self.tok.decode(generated),
@@ -128,19 +140,31 @@ class Neural:
         parts = losses.split(selected.sum(1).tolist())
         return [float(0.5 * p.mean() + 0.5 * p[:8].mean()) for p in parts]
 
-    def propose(self, prompt):
+    def propose(self, prompt, language="Python"):
         """Always decode first. Use related evidence to check the generated answer."""
         from .references import describe
-        from .skills import parse_python
+        from .skills import check_code, parse_python
 
         generated = self.generate(prompt)
         answer = generated.text.strip()
         valid = generated.ended and bool(answer)
         if valid:
             try:
-                valid = bool(parse_python(answer).body)
+                tree = check_code(answer, language)
+                valid = tree is None or bool(tree.body)
             except ValueError:
                 valid = False
+        if language != "Python":
+            # The related examples are all Python, so they cannot check this answer.
+            if valid and generated.nll < DRAFT_NLL:
+                return (
+                    f"The Transformer generated this {language} draft. Review it before running.",
+                    answer,
+                )
+            return (
+                f"I couldn't generate a {language} answer I trust. Try /raw for an unchecked draft, and test it before use.",
+                None,
+            )
         hits = self.search(prompt, 8)
         if not hits:
             return (
@@ -177,7 +201,7 @@ class Neural:
                         f"I interpreted your request as “{record['title']}”. Check the generated code against your input.",
                         retry.text,
                     )
-        if valid and generated.nll < 0.15 and strength >= 0.30:
+        if valid and generated.nll < DRAFT_NLL and strength >= 0.30:
             return (
                 "This is an unverified Transformer draft. Check that the function matches your request.",
                 answer,

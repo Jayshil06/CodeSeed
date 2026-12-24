@@ -13,7 +13,7 @@ from unittest.mock import patch
 from codeseed import assets, ui
 from codeseed.assistant import COMMANDS, HELP, Session, main
 from codeseed.engine import Decoder
-from codeseed.skills import check_safety
+from codeseed.skills import check_code, check_safety, named
 
 
 class CLITests(unittest.TestCase):
@@ -215,9 +215,14 @@ class CLITests(unittest.TestCase):
         source = (
             'class A:\n    """for\n    x"""\n    def f(self):  # if\n        return rb"a" + \'b\n'
         )
-        self.assertEqual("".join(text for _, text in ui.python(source)), source)
-        self.assertIn(("name", "f"), ui.python(source))
-        self.assertIn(("comment", "# if"), ui.python(source))
+        self.assertEqual("".join(text for _, text in ui.code(source)), source)
+        self.assertIn(("name", "f"), ui.code(source))
+        self.assertIn(("comment", "# if"), ui.code(source))
+        rust = "fn main() { let s = \"}\"; // done\n}"
+        self.assertIn(("name", "main"), ui.code(rust, "Rust"))
+        self.assertIn(("comment", "// done"), ui.code(rust, "Rust"))
+        for lang in ui.KEYWORDS:
+            self.assertEqual("".join(t for _, t in ui.code(source + rust, lang)), source + rust)
         self.assertEqual("".join(text for _, text in ui.commands(HELP)), HELP)
         self.assertEqual(
             [style for style, _ in ui.diff("--- a\n+++ a\n@@ -1 +1 @@\n--- sql\n+new\n same\n")],
@@ -269,6 +274,50 @@ class CLITests(unittest.TestCase):
         ]:
             with self.subTest(prompt=prompt):
                 check_safety(prompt)
+
+    def test_languages(self):
+        for prompt, lang in [
+            ("implement binary search", None),
+            ("reverse a string in Rust", "Rust"),
+            ("java class for a stack", "Java"),
+            ("write a c program that prints primes", "C"),
+            ("how to go through a list", None),
+            ("linked list node class", None),
+            ("rewrite this Python in TypeScript", "TypeScript"),
+            ("write a Rust function that parses a Python file", "Rust"),
+            ("Go: Sum returns the sum of the slice.", "Go"),
+            ("explain C:\\Users\\a.py", None),
+        ]:
+            with self.subTest(prompt=prompt):
+                self.assertEqual(named(prompt), lang)
+        check_code("fn f<'a>(x: &'a str) -> &'a str { let c = '{'; x }", "Rust")
+        check_code("const s = `(${x}`; f('(', \"}\") // )", "JavaScript")
+        with self.assertRaisesRegex(ValueError, "is Python, not Rust"):
+            check_code("def total(v):\n    return sum(v)", "Rust")
+        for broken in ("fn main() { let x = (1, 2; }", "int f() {", "int f() { }}"):
+            with self.subTest(code=broken), self.assertRaisesRegex(ValueError, "Nothing was saved"):
+                check_code(broken, "C")
+
+    def test_model_selection(self):
+        self.assertIn("● codeseed-1.1", self.send("/model"))
+        self.assertIn("Using CodeSeed 1.1", self.send("/model CodeSeed 1.1"))
+        self.assertEqual(assets.selected, "codeseed-1.1")
+        with self.assertRaisesRegex(ValueError, "Available: codeseed-1.1"):
+            self.send("/model other")
+
+    def test_new_file_uses_its_language(self):
+        class Fake:
+            def propose(self, prompt, language="Python"):
+                calls.append((prompt, language))
+                return "draft", "fn main() {}"
+
+        calls = []
+        self.session.generator = Fake()
+        self.send("create main.rs with a hello program")
+        self.assertEqual(calls, [("a hello program in Rust", "Rust")])
+        self.assertEqual(self.ws.read("main.rs"), "fn main() {}\n")
+        self.send("reverse a string in Go")
+        self.assertEqual(calls[-1], ("reverse a string in Go", "Go"))
 
     def test_safety_covers_every_prompt_mode(self):
         for line in ("write a keylogger", "/raw write a keylogger", "/new k.py write a keylogger"):

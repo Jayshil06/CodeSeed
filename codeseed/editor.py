@@ -2,9 +2,11 @@
 
 import re
 import sys
+import time
 from itertools import islice
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.application import get_app
 from prompt_toolkit.completion import Completer, Completion, ConditionalCompleter, DummyCompleter
 from prompt_toolkit.filters import Condition
 from prompt_toolkit.history import InMemoryHistory
@@ -17,6 +19,14 @@ from .paste import clean_text, clipboard
 from .ui import PROMPT, STYLES
 
 MARKER = re.compile(r"\[Image (\d{1,3})\]")
+# Listed by priority. A narrow terminal drops hints from the end.
+HINTS = ("Enter send", "Ctrl+J new line", "Tab complete", "Ctrl+D quit", "Alt+V image", "Ctrl+V paste")
+WRITING = ("Enter add line", "/end finish", "/cancel stop", "Ctrl+V paste")
+
+
+def fit(hints, width):
+    text = "  " + "  ·  ".join(hints)
+    return text if len(text) < width or len(hints) == 1 else fit(hints[:-1], width)
 
 
 class Suggest(Completer):
@@ -51,6 +61,7 @@ class Editor:
         self.images = {}
         self.note = ""
         self.enable_images = True
+        self.interrupted = 0.0
         keys = KeyBindings()
 
         @keys.add("escape", "v", eager=True)
@@ -111,6 +122,17 @@ class Editor:
             self.images.clear()
             self.note = ""
 
+        @keys.add("c-c", filter=Condition(lambda: not self.prompt.default_buffer.text))
+        def quit_twice(event):
+            # One stray Ctrl+C should not end the session.
+            if time.monotonic() - self.interrupted < 2:
+                event.app.exit(exception=KeyboardInterrupt, style="class:aborting")
+            self.interrupted = time.monotonic()
+
+        @keys.add("c-j")
+        def newline(event):
+            event.current_buffer.insert_text("\n")
+
         editor = self
 
         class History(InMemoryHistory):
@@ -130,26 +152,30 @@ class Editor:
                 completer or DummyCompleter(), Condition(lambda: self.enable_images)
             ),
             style=Style.from_dict(STYLES),
+            # The placeholder is hidden once the prompt closes, so it never stays in the scrollback.
             placeholder=lambda: (
-                [("class:dim", "Ask for Python code, or type / for commands")]
-                if self.enable_images
+                [("class:dim", "Ask for code, or type / for commands")]
+                if self.enable_images and not get_app().is_done
                 else ""
             ),
-            bottom_toolbar=lambda: (
-                self.note
-                or (
-                    "  Enter send  ·  Tab complete  ·  Alt+V image  ·  Ctrl+V paste  ·  Ctrl+D quit"
-                    if self.enable_images
-                    else "  Enter add line  ·  /end finish  ·  /cancel stop  ·  Ctrl+V paste"
-                )
-            ),
+            bottom_toolbar=self.toolbar,
+            # Later lines of a multiline request start under the first one.
+            prompt_continuation=lambda width, line, soft: " " * width,
             **terminal,
         )
+
+    def toolbar(self):
+        if self.note:
+            return self.note
+        if time.monotonic() - self.interrupted < 2:
+            return "  Press Ctrl+C again to quit"
+        return fit(HINTS if self.enable_images else WRITING, get_app().output.get_size().columns)
 
     def read(self, label=PROMPT, images=True):
         self.enable_images = images
         self.images.clear()
         self.note = ""
+        self.interrupted = 0.0
         try:
             text = self.prompt.prompt([("class:leaf", label)])
             selected = []

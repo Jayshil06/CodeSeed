@@ -4,9 +4,12 @@ import os
 from importlib.resources import files
 from pathlib import Path
 
-MODEL = "jayshil06/CodeSeed-1"
 # An exact commit, so a new model upload never changes an installed CLI.
-REVISION = "83d94c63481889f4544e3f2815187b242eeda11d"
+REVISION = "3ccbe76288f668df4e31a998bca5e047c2dca21c"
+# Models the CLI offers, by the name /model and --model take: display name, repository, commit.
+MODELS = {"codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION)}
+DEFAULT = "codeseed-1.1"
+selected = DEFAULT
 NAMES = (
     "transformer.pt",
     "bpe.json",
@@ -39,8 +42,9 @@ def ready():
     if all(map(local, NAMES)):
         return True
     cached = hub().try_to_load_from_cache
+    _, repo, revision = MODELS[selected]
     return all(
-        local(name) or isinstance(cached(MODEL, name, revision=REVISION), str) for name in NAMES
+        local(name) or isinstance(cached(repo, name, revision=revision), str) for name in NAMES
     )
 
 
@@ -48,9 +52,10 @@ def asset(name):
     if path := local(name):
         return path
     fetch = hub().hf_hub_download
+    _, repo, revision = MODELS[selected]
     try:
         # Files cached for an exact commit are returned without using the network.
-        return Path(fetch(MODEL, name, revision=REVISION, token=False))
+        return Path(fetch(repo, name, revision=revision, token=False))
     except Exception as exc:
         raise ValueError(
             "I couldn't download the model files. Check your internet connection and try again."
@@ -60,3 +65,13 @@ def asset(name):
 def download():
     for name in NAMES:
         asset(name)
+
+
+def choose(key):
+    """Select a model by its name or display name. Returns its key."""
+    key = next((k for k, v in MODELS.items() if key.lower() in (k, v[0].lower())), None)
+    if key is None:
+        raise ValueError("I don't have that model. Available: " + ", ".join(MODELS) + ".")
+    global selected
+    selected = key
+    return key
