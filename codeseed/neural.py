@@ -11,20 +11,25 @@ from pathlib import Path
 import torch
 from tokenizers import Tokenizer
 
+from . import assets
 from .assets import asset
 from .safety import REFUSAL
 from .transformer import BOS, EOS, SEP, Transformer
 
-# Mean surprisal per generated token. Below DRAFT_NLL a Python draft is shown as unverified, and up to
-# UNSURE_NLL with a stronger warning. Measured with CodeSeed 1.1 on MBPP's sanitized prompt, validation
-# and train splits (never the test split): below 0.12, 5 of 10 drafts passed their tests; from 0.12 to
-# 0.20, 5 of 48; above 0.20, 3 of 98. So the score ranks drafts but does not prove them correct.
-DRAFT_NLL = 0.12
-UNSURE_NLL = 0.20
+# Mean surprisal per generated token, by model: (first, unsure, references). Below the first value a Python
+# draft is shown as unverified, and up to the unsure value with a stronger warning. A draft written from
+# references is shown below the references value, and up to the unsure value with the warning. Measured on
+# MBPP's sanitized prompt, validation and train splits (never the test split), so the score ranks drafts but
+# does not prove them correct.
+#   CodeSeed 1.1: below 0.12, 5 of 10 drafts passed their tests; from 0.12 to 0.20, 5 of 48; above, 3 of 98.
+#   CodeSeed 1.2 is surer of its wrong answers: below 0.08, 1 of 2 passed; from 0.08 to 0.18, 11 of 67.
+#   With references: below 0.10, 3 of 7; from 0.10 to 0.18, 9 of 55.
+THRESHOLDS = {"codeseed-1.1": (0.12, 0.20, 0.12), "codeseed-1.2": (0.08, 0.18, 0.10)}
+DRAFT_NLL, UNSURE_NLL, _ = THRESHOLDS["codeseed-1.1"]
 
 
-def draft_note(nll):
-    if nll < DRAFT_NLL:
+def draft_note(nll, first=DRAFT_NLL):
+    if nll < first:
         return "This is an unverified Transformer draft. Check that the function matches your request."
     return "The model wasn't sure about this draft. Test it carefully before you rely on it."
 
@@ -79,10 +84,15 @@ def load_weights(checkpoint=None):
 
 
 class Neural:
+    # The display thresholds of the model this object runs: see THRESHOLDS.
+    draft_nll, unsure_nll, ref_nll = THRESHOLDS["codeseed-1.1"]
+
     def __init__(self, checkpoint=None):
         torch.set_num_threads(min(4, torch.get_num_threads()))
         self.net, self.tok = load_weights(checkpoint)
         self._index = None
+        if checkpoint is None:  # the selected model's published files
+            self.draft_nll, self.unsure_nll, self.ref_nll = THRESHOLDS.get(assets.selected, THRESHOLDS["codeseed-1.1"])
 
     def prefix(self, prompt):
         ids = self.tok.encode(prompt.strip()).ids
@@ -181,8 +191,7 @@ class Neural:
         answer = generated.text.strip()
         if answer.startswith(REFUSAL):
             return answer, None
-        # shortcut: reuses DRAFT_NLL; copying lowers NLL, so calibrate a DRAFT_NLL_REF on dev data first
-        if not (generated.ended and answer and generated.nll < DRAFT_NLL):
+        if not (generated.ended and answer and generated.nll < self.unsure_nll):
             return None
         try:
             tree = check_code(answer, language)
@@ -192,7 +201,9 @@ class Neural:
             return None
         self.cited = used
         count = f"{len(used)} example{'s' if len(used) > 1 else ''}"
-        return f"This draft used {count}. Review it before running.", answer
+        if generated.nll < self.ref_nll:
+            return f"This draft used {count}. Review it before running.", answer
+        return f"This draft used {count}, and the model wasn't sure about it. Test it carefully before you rely on it.", answer
 
     def propose(self, prompt, language="Python", refs=()):
         """Always decode first. Use related evidence to check the generated answer.
@@ -221,7 +232,7 @@ class Neural:
                 valid = False
         if language != "Python":
             # The related examples are all Python, so they cannot check this answer.
-            if valid and generated.nll < DRAFT_NLL:
+            if valid and generated.nll < self.draft_nll:
                 return (
                     f"The Transformer generated this {language} draft. Review it before running.",
                     answer,
@@ -232,8 +243,8 @@ class Neural:
             )
         hits = self.search(prompt, 8)
         if not hits:
-            if valid and generated.nll < UNSURE_NLL:
-                return draft_note(generated.nll), answer
+            if valid and generated.nll < self.unsure_nll:
+                return draft_note(generated.nll, self.draft_nll), answer
             return (
                 "I could not connect that request to the Python tasks I know. Can you include an example input and the expected result?",
                 None,
@@ -253,7 +264,7 @@ class Neural:
                 )
             # A confident draft of its own beats a retrieved task the model finds far less likely,
             # such as "two sum" for "multiply two numbers".
-            if valid and generated.nll < DRAFT_NLL and generated.nll <= nll / 2:
+            if valid and generated.nll < self.draft_nll and generated.nll <= nll / 2:
                 return (
                     "This is an unverified Transformer draft. Check that the function matches your request.",
                     answer,
@@ -282,7 +293,7 @@ class Neural:
                         f"I interpreted your request as “{record['title']}”. Check the generated code against your input.",
                         retry.text,
                     )
-        if valid and generated.nll < DRAFT_NLL and strength >= 0.30:
+        if valid and generated.nll < self.draft_nll and strength >= 0.30:
             return (
                 "This is an unverified Transformer draft. Check that the function matches your request.",
                 answer,
@@ -293,8 +304,8 @@ class Neural:
                 + describe(first),
                 None,
             )
-        if valid and generated.nll < UNSURE_NLL:
-            return draft_note(generated.nll), answer
+        if valid and generated.nll < self.unsure_nll:
+            return draft_note(generated.nll, self.draft_nll), answer
         return "I could not verify a complete answer. A related topic is “" + first[
             "title"
         ] + "”. Can you share a small input and your expected output?", None

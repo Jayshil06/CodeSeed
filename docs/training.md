@@ -135,7 +135,7 @@ pass@1 on the test splits, with greedy decoding:
 | 1.2 | from the pack | 14 | 26 |
 | 1.2 | random | 12 | 18 |
 
-1.2 learned to use references and to ignore unrelated ones. With the pack it solves 8 more MBPP tasks than 1.1, most of them with references that look little like the solution. On HumanEval it only ties 1.1, and without references it solves 4 fewer. None of these differences is significant by McNemar's test. The gate fails on HumanEval, so 1.1 stays the default. For the next run: build all the pairs, by raising `--minutes` or making the search faster, and replay more of 1.1's own pairs so the model keeps its skill without references.
+1.2 learned to use references and to ignore unrelated ones. With the pack it solves 8 more MBPP tasks than 1.1, most of them with references that look little like the solution. On HumanEval it only ties 1.1, and without references it solves 4 fewer. None of these differences is significant by McNemar's test. Split by whether the pack found a reference, the loss without references sits only where references exist: on the 94 HumanEval tasks without one, 1.1 and 1.2 both solve 1. On the other 70, 1.1 solves 13, 1.2 solves 9 alone and 13 with the references. So with the pack, 1.2 is never behind 1.1 in total. The gate still fails, because HumanEval gains nothing, so 1.1 stays the default. For the next run: build all the pairs, by raising `--minutes` or making the search faster, and replay more of 1.1's own pairs so the model keeps its skill without references.
 
 ## Publish a new model
 

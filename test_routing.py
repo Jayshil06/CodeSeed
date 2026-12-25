@@ -112,7 +112,7 @@ class RoutingTests(unittest.TestCase):
         prompt = "check whether a number is prime"
         self.session.language = FakeLanguage("other")
         self.session.generator.propose = lambda p, lang="Python": ("I could not verify a complete answer.", None)
-        with patch.object(tools, "pack_path", return_value=pack):
+        with patch.object(tools, "pack_path", return_value=pack), patch("codeseed.answer.TAU_SHOW", 0.8):
             note, code = respond(self.session, prompt)
             self.assertTrue(code.startswith(f"# From OpenCodeInstruct 1a2b (CC-BY-4.0): {url}\ndef is_prime(n):"), code)
             self.assertIn("from OpenCodeInstruct", note)
