@@ -60,7 +60,14 @@ jobs:
           registry-url: "https://registry.npmjs.org"
       # Trusted publishing needs npm 11.5.1 or newer.
       - run: npm install -g npm@latest
-      - run: npm publish --access public
+      # Skipped when this version is already on npm, for example after a publish from a maintainer's machine.
+      - run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "codeseed-cli@$version" version 2>/dev/null | grep -qx "$version"; then
+            echo "codeseed-cli $version is already on npm"
+          else
+            npm publish --access public
+          fi
         working-directory: npm
 
   github:
