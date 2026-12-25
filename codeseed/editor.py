@@ -1,5 +1,6 @@
 """Interactive prompt with in-memory image attachments and editable multiline pastes."""
 
+import platform
 import re
 import sys
 import time
@@ -15,12 +16,14 @@ from prompt_toolkit.keys import Keys
 from prompt_toolkit.output import create_output
 from prompt_toolkit.styles import Style
 
+from .commands import EXISTING_FILE_COMMANDS
 from .paste import clean_text, clipboard
 from .ui import PROMPT, STYLES
 
 MARKER = re.compile(r"\[Image (\d{1,3})\]")
 # Listed by priority. A narrow terminal drops hints from the end.
-HINTS = ("Enter send", "Ctrl+J new line", "Tab complete", "Ctrl+D quit", "Alt+V image", "Ctrl+V paste")
+WSL = "microsoft" in platform.release().lower()
+HINTS = ("Enter send", "Alt+Enter new line" if WSL else "Ctrl+J new line", "Tab complete", "Ctrl+D quit", "Alt+V image", "Ctrl+V paste")
 WRITING = ("Enter add line", "/end finish", "/cancel stop", "Ctrl+V paste")
 
 
@@ -44,7 +47,7 @@ class Suggest(Completer):
             for item, note in self.commands.items():
                 if cmd.startswith("/") and item.startswith(cmd.lower()):
                     yield Completion(item, -len(cmd), display_meta=note)
-        elif cmd.lower() in ("/read", "/explain", "/fix", "/append", "/replace", "/write"):
+        elif cmd.lower() in EXISTING_FILE_COMMANDS:
             if '"' in name[1:] or (" " in name and not name.startswith('"')):
                 return
             # shortcut: offers the first 300 files like /find, search by prefix for larger projects
@@ -129,7 +132,9 @@ class Editor:
                 event.app.exit(exception=KeyboardInterrupt, style="class:aborting")
             self.interrupted = time.monotonic()
 
-        @keys.add("c-j")
+        # Some terminals, such as older WSL consoles, send Ctrl+J for Enter. There it must still send.
+        @keys.add("c-j", filter=Condition(lambda: not WSL))
+        @keys.add("escape", "enter")
         def newline(event):
             event.current_buffer.insert_text("\n")
 
@@ -159,6 +164,8 @@ class Editor:
                 else ""
             ),
             bottom_toolbar=self.toolbar,
+            # Redraw so the "Press Ctrl+C again" hint disappears when its two seconds are over.
+            refresh_interval=0.5,
             # Later lines of a multiline request start under the first one.
             prompt_continuation=lambda width, line, soft: " " * width,
             **terminal,

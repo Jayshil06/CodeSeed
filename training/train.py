@@ -127,7 +127,8 @@ def train(args):
         tok.save(str(out / "bpe.json"))
     else:
         tok = fit(real + local + extra, out / "bpe.json")
-    net = Transformer(tok.get_vocab_size())
+    # A checkpoint stores its size. CodeSeed 1.1 is larger than the defaults, which match CodeSeed 1.0.
+    net = Transformer(tok.get_vocab_size(), **(previous.get("config", {}) if args.start else {}))
     if args.start:
         net.load_state_dict(previous["weights"])
     # Use the full collection for pretraining and introduce local instruction pairs in later passes.

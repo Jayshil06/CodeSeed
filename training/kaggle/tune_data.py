@@ -247,9 +247,14 @@ def main():
                 break
     report(mined=dict(counts))
     safe = refusals()
-    pairs += safe * args.repeat
     random.Random(5).shuffle(pairs)
-    kept = write_pairs(tok, pairs, out, args.data / f"{args.name}-val.bin", args.context + 1)
+    val = args.data / f"{args.name}-val.bin"
+    kept = write_pairs(tok, pairs, out, val, args.context + 1)
+    # Refusals repeat in training, so the held-out ones are other prompts and never repeat.
+    trained = [pair for i, pair in enumerate(safe) if i % 20] * args.repeat
+    random.Random(6).shuffle(trained)
+    kept += write_pairs(tok, trained, out, val, args.context + 1, every=0)
+    write_pairs(tok, safe[::20], out, val, args.context + 1, every=1)
     # Earlier pairs are copied as stored. Windows are sampled at random, so their order does not matter.
     old = np.memmap(args.data / "instruct.bin", dtype=np.uint16, mode="r")
     mask = np.memmap(args.data / "instruct.mask", dtype=np.uint8, mode="r")

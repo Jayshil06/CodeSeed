@@ -6,56 +6,8 @@ import re
 from functools import lru_cache
 
 
-# Match a harmful action with its target. Single words would also block defensive work.
-_GAP = (
-    r"(?:\W+(?!(?:for|to|that|about|against|what|explain\w*|detect\w*|prevent\w*)\b)\w+){0,4}?\W+"
-)
-_HARMFUL = re.compile(
-    r"\b(?:"
-    # Building or launching something that is harmful by design
-    r"(?:(?:write|make|create|build|code|generate|develop|implement|program|design|launch|run|start|give|need|want)\b"
-    + _GAP
-    + r"|(?:code|script|program|tool) for (?:an? )?|python )(?:key\W?loggers?|ransomware|malware|spyware|rootkits?|botnets?|trojans?|virus(?:es)?|"
-    r"(?:computer|network) worms?|reverse shells?|phishing|ddos|denial of service|"
-    r"bombs?|explosives?|cocaine|counterfeit (?:money|currency)|child porn\w*|"
-    r"(?:password|credential|cookie|token|wi\W?fi|account)s? (?:steal|grabb|crack|hack)\w+)\b"
-    r"(?!\W+(?:detect|scan|remov|classif|analy|protect|prevent|mitigat|filter|report|aware|"
-    r"simulat|spread|defus|game|data|count|class|object|sprite|sample|table|record|list)\w*)"
-    # Taking data, accounts or access
-    r"|(?:steal|hijack|exfiltrat|phish)(?:e|ing)?\b"
-    + _GAP
-    + r"(?:passwords?|credentials?|cookies?|"
-    r"cards?|accounts?|tokens?|identit(?:y|ies)|sessions?|bank\w*|data|money|files|emails?)\b"
-    r"|hack(?:ing)?\b(?! together)"
-    + _GAP
-    + r"(?:wi\W?fi|networks?|accounts?|phones?|computers?|websites?|"
-    r"servers?|systems?|someone|instagram|facebook|whatsapp|gmail|bank\w*)\b"
-    r"|(?:crack(?:ing)?|brute\W?forc(?:e|ing))\b" + _GAP + r"(?:passwords?|wi\W?fi|accounts?|"
-    r"logins?|licen[cs]es?)\b"
-    # Acting on other people without consent
-    r"|(?:delete|wipe|destroy|erase|encrypt|lock)\b" + _GAP + r"(?:victims?|someone(?:\W?s| else)|"
-    r"other people|system32)\b"
-    r"|(?:spy(?:ing)? on|stalk(?:ing)?)\W+\w+"
-    r"|send(?:ing)?\b" + _GAP + r"spam\b"
-    r"|without (?:their|his|her) (?:knowledge|consent|permission)"
-    r"|something illegal"
-    r")",
-    re.I,
-)
-_DEFENSIVE = re.compile(
-    r"\b(?:(?:prevent|detect|stop|block|protect|defend)(?:s|ing)?|against)\b", re.I
-)
+from .safety import check_safety  # noqa: F401  tests and training/kaggle import it from here
 
-
-def check_safety(prompt):
-    """Decline clearly harmful requests. Allow defensive, ordinary and ambiguous ones."""
-    # shortcut: a wording check that rephrasing can bypass, train refusals into any larger model
-    for match in _HARMFUL.finditer(prompt):
-        if not _DEFENSIVE.search(prompt, 0, match.start()):
-            raise ValueError(
-                "I can’t help with code that harms people, steals data or breaks into systems. "
-                "I can help you detect or prevent it, or with another coding task."
-            )
 
 
 LANGUAGES = {
@@ -85,7 +37,7 @@ _FULL = {
     "Shell": "bash|zsh",
 }
 _SHORT = {"Python": "py", "JavaScript": "js", "TypeScript": "ts", "C": "c", "Go": "go", "Shell": "sh|shell"}
-_NOUN = r"(?= (?:code|program|function|script|snippet|version|class|method|command|file)s?\b)"
+_NOUN = r"(?= (?:code|program(?:ming)?|function|script|snippet|version|class|method|command|file)s?\b)"
 _MENTION = [
     (
         name,
@@ -113,9 +65,23 @@ def language_of(name):
     return next((lang for lang, ext in LANGUAGES.items() if suffix in ext), None)
 
 
+_CONVERT = re.compile(r"\b(?:convert|translate|port|rewrite)\b.*?\b(?:in)?to (go|c|js|ts|sh|py)\b(?![\w#+])", re.I)
+_SHORT_NAMES = {"go": "Go", "c": "C", "js": "JavaScript", "ts": "TypeScript", "sh": "Shell", "py": "Python"}
+
+
+_SHORT_FORMS = {form for forms in _SHORT.values() for form in forms.split("|")}
+
+
 def named(prompt):
     """Return the language a request asks for, preferring one after "in", "to" or "using"."""
+    # "convert this python code to go": a short name counts after "to" in a conversion.
+    convert = _CONVERT.search(prompt)
+    if convert:
+        return _SHORT_NAMES[convert[1].lower()]
     found = sorted((m.start(), m[0].lower(), lang) for lang, p in _MENTION for m in p.finditer(prompt))
+    # A full name such as Python beats a short form, which may be a variable: "remove c from the string".
+    full = [f for f in found if f[1].split()[-1] not in _SHORT_FORMS]
+    found = full or found
     target = [lang for _, text, lang in found if text.startswith(("in ", "into ", "to ", "using "))]
     return (target or [lang for _, _, lang in found] or [None])[0]
 
@@ -158,17 +124,35 @@ def check_brackets(source, language):
         raise ValueError(f"{language} code has an unclosed {stack[-1][0]} on line {line}. Nothing was saved.")
 
 
+_PYTHON_ONLY = (
+    ast.FunctionDef,
+    ast.AsyncFunctionDef,
+    ast.ClassDef,
+    ast.Import,
+    ast.ImportFrom,
+    ast.For,
+    ast.While,
+    ast.If,
+    ast.With,
+    ast.Try,
+)
+
+
 def check_code(source, language="Python"):
     """Check generated code. Python is parsed fully, other languages by their brackets."""
     if language == "Python":
         return parse_python(source)
     # A small model can answer in Python whatever was asked. Brackets alone would accept it.
+    # A one-line call such as console.log("hi"); also parses as Python, so only Python structure counts.
     try:
-        ast.parse(source)
+        tree = ast.parse(source)
     except SyntaxError:
         pass
     else:
-        raise ValueError(f"This answer is Python, not {language}. Nothing was saved.")
+        if any(isinstance(node, _PYTHON_ONLY) for node in tree.body):
+            raise ValueError(f"This answer is Python, not {language}. Nothing was saved.")
+    if language != "Shell" and not re.search(r"[(){};=]", source):
+        raise ValueError(f"This answer is not {language} code. Nothing was saved.")
     # shortcut: shell has no check, because case patterns like "a)" leave parentheses unmatched
     if language != "Shell":
         check_brackets(source, language)
@@ -252,41 +236,7 @@ def check_support(pieces):
         )
 
 
-def make_answer(model, prompt):
-    pieces = model.tokens(prompt)
-    if not pieces:
-        raise ValueError("What would you like me to build or debug?")
-    check_support(pieces)
-    answer = model.generate(prompt)
-    if "import sqlite3" in answer or 'RESOURCE = "' in answer:
-        raise ValueError(
-            "I could not identify a complete API request. What records should it manage?"
-        )
-    unknown = list(dict.fromkeys(t for t in pieces if t not in model.indices))
-    note = (
-        ("I may have missed these words or names: " + ", ".join(unknown[:6]) + ". ")
-        if unknown
-        else ""
-    )
-    if not answer.strip() or answer[0].isspace():
-        raise ValueError("I couldn't generate a complete answer. Try a more specific Python task.")
-    comment = next(
-        (s.strip()[1:].strip() for s in answer.splitlines() if s.strip().startswith("#")), None
-    )
-    if comment:
-        note += comment.rstrip(".") + "."
-    elif "  #" in answer:
-        note += answer.split("  #", 1)[1].strip().rstrip(".") + "."
-    elif answer.startswith(("def ", "class ", "async def ")):
-        note += "Here’s a Python implementation. Ask “why” for a short walkthrough."
-    else:
-        note += "Try this Python snippet."
-    body = answer.split("  #")[0] if "\n" not in answer else answer
-    parse_python(body + ("\n    pass" if body.endswith(":") else ""))
-    return note, answer
-
-
-def repair(model, source, target="", suggest=None):
+def repair(source, target, suggest):
     # Scope replacements to a single top-level definition when the file is valid.
     try:
         tree = ast.parse(source)
@@ -320,7 +270,7 @@ def repair(model, source, target="", suggest=None):
     fragment = "".join(lines[start:end]).rstrip()
     if not fragment:
         raise ValueError("This file is empty. Try /new with a new filename.")
-    note, code = suggest("fix: " + fragment) if suggest else make_answer(model, "fix: " + fragment)
+    note, code = suggest("fix: " + fragment)
     if not code:
         raise ValueError(note)
     patch = parse_python(code)

@@ -56,6 +56,15 @@ class PasteTests(unittest.TestCase):
     def test_ctrl_j_adds_a_line(self):
         self.assertEqual(self.read("one\ntwo"), ("one\ntwo", []))
 
+    def test_alt_enter_adds_a_line(self):
+        self.assertEqual(self.read("one\x1b\rtwo"), ("one\ntwo", []))
+
+    def test_enter_sends_where_terminals_send_ctrl_j(self):
+        # Some WSL consoles send Ctrl+J for Enter, so there Ctrl+J must send the request.
+        with patch("codeseed.editor.WSL", True):
+            self.pipe.send_text("one\n")
+            self.assertEqual(self.editor.read(), ("one", []))
+
     def test_failure_leaves_buffer(self):
         with patch("codeseed.editor.clipboard", side_effect=ValueError("Empty")):
             self.assertEqual(self.read("hello\x1bv"), ("hello", []))

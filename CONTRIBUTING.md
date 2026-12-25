@@ -18,7 +18,7 @@ Contributors work in their own forks and submit pull requests to `main`. The rep
 
 ## Make and test your change
 
-Follow the [environment setup](README.md#quick-start) and activate your virtual environment. Add or update tests for changed behavior. For a bug fix, include a test that reproduces the failure when practical.
+Follow the [environment setup](README.md#quick-start) and activate your virtual environment. [How the CLI is built](docs/architecture.md) shows where each part lives. Add or update tests for changed behavior. For a bug fix, include a test that reproduces the failure when practical.
 
 ```sh
 python -m pip install ".[test]"
@@ -45,3 +45,7 @@ git push -u origin fix/clipboard-paste
 Describe the problem, your change and the tests you ran. Link the relevant issue if there is one. For a CLI change, a small example showing the previous and new behavior helps reviewers.
 
 A maintainer reviews contributions before merging. Push follow-up commits to the same branch and resolve review conversations. New commits require fresh approval.
+
+## Release a new version
+
+For maintainers. Set the same version in `codeseed/__init__.py` and `npm/package.json`, merge to `main`, then push a tag such as `git tag -a v1.2.0 -m "CodeSeed 1.2.0"` and `git push origin v1.2.0`. The Release workflow checks that the versions match, publishes to PyPI and then npm through trusted publishing, and creates the GitHub release. PyPI must come first, because the npm launcher installs the PyPI version with its own number.

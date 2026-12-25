@@ -1,22 +1,37 @@
 """Native causal language-model inference. The raw path uses only tokens, weights and input."""
 
+import ast
 import hashlib
 import io
 import math
-from collections import Counter
+import re
 from dataclasses import dataclass
-from functools import lru_cache
 from pathlib import Path
 
 import torch
 from tokenizers import Tokenizer
 
+from . import assets
 from .assets import asset
+from .safety import REFUSAL
 from .transformer import BOS, EOS, SEP, Transformer
 
-# Mean surprisal per generated token below which an unverified draft is shown. With CodeSeed 1.1,
-# correct Python drafts scored 0.02-0.09 and wrong ones 0.14 or more.
-DRAFT_NLL = 0.12
+# Mean surprisal per generated token, by model: (first, unsure, references). Below the first value a Python
+# draft is shown as unverified, and up to the unsure value with a stronger warning. A draft written from
+# references is shown below the references value, and up to the unsure value with the warning. Measured on
+# MBPP's sanitized prompt, validation and train splits (never the test split), so the score ranks drafts but
+# does not prove them correct.
+#   CodeSeed 1.1: below 0.12, 5 of 10 drafts passed their tests; from 0.12 to 0.20, 5 of 48; above, 3 of 98.
+#   CodeSeed 1.2 is surer of its wrong answers: below 0.08, 1 of 2 passed; from 0.08 to 0.18, 11 of 67.
+#   With references: below 0.10, 3 of 7; from 0.10 to 0.18, 9 of 55.
+THRESHOLDS = {"codeseed-1.1": (0.12, 0.20, 0.12), "codeseed-1.2": (0.08, 0.18, 0.10)}
+DRAFT_NLL, UNSURE_NLL, _ = THRESHOLDS["codeseed-1.1"]
+
+
+def draft_note(nll, first=DRAFT_NLL):
+    if nll < first:
+        return "This is an unverified Transformer draft. Check that the function matches your request."
+    return "The model wasn't sure about this draft. Test it carefully before you rely on it."
 
 
 @dataclass(frozen=True)
@@ -25,11 +40,38 @@ class Completion:
     ended: bool
     nll: float
     tokens: int
+    repeated: bool = False
+
+
+def looped(tokens, copies=4, longest=40):
+    """Whether the output ends in back-to-back copies of the same stretch, which a small model can emit forever.
+
+    A short run such as 0, 0, 0 in an array is ordinary code, so a stretch needs more than four distinct tokens.
+    Similar lines that only share part of their text, such as several print calls, are not copies.
+    """
+    for period in range(5, min(longest, len(tokens) // copies) + 1):
+        tail = tokens[-period:]
+        if len(set(tail)) > 4 and all(
+            tokens[-(i + 1) * period : -i * period] == tail for i in range(1, copies)
+        ):
+            return True
+    return False
+
+
+def names_request(tree, prompt):
+    """Whether the draft defines a function whose name the request spells out, such as reverse_string."""
+    words = set(re.findall(r"[a-z0-9]+", prompt.lower()))
+    for node in getattr(tree, "body", ()):
+        parts = re.findall(r"[a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", getattr(node, "name", "")).lower())
+        if isinstance(node, ast.FunctionDef) and len(parts) >= 2 and set(parts) <= words:
+            return True
+    return False
 
 
 def load_weights(checkpoint=None):
     path = Path(checkpoint) if checkpoint else asset("transformer.pt")
-    bpe = (path.parent / "bpe.json").read_bytes()
+    # A local checkpoint keeps its tokenizer beside it. Published files are fetched one at a time.
+    bpe = (path.parent / "bpe.json" if checkpoint else asset("bpe.json")).read_bytes()
     data = torch.load(io.BytesIO(path.read_bytes()), map_location="cpu", weights_only=True)
     if hashlib.sha256(bpe).hexdigest() != data["bpe_hash"]:
         raise ValueError("This tokenizer does not match the model checkpoint.")
@@ -42,10 +84,15 @@ def load_weights(checkpoint=None):
 
 
 class Neural:
+    # The display thresholds of the model this object runs: see THRESHOLDS.
+    draft_nll, unsure_nll, ref_nll = THRESHOLDS["codeseed-1.1"]
+
     def __init__(self, checkpoint=None):
         torch.set_num_threads(min(4, torch.get_num_threads()))
         self.net, self.tok = load_weights(checkpoint)
         self._index = None
+        if checkpoint is None:  # the selected model's published files
+            self.draft_nll, self.unsure_nll, self.ref_nll = THRESHOLDS.get(assets.selected, THRESHOLDS["codeseed-1.1"])
 
     def prefix(self, prompt):
         ids = self.tok.encode(prompt.strip()).ids
@@ -66,7 +113,7 @@ class Neural:
         losses = []
         cache = None
         ended = False
-        seen = Counter()
+        repeated = False
         for _ in range(min(limit, self.net.context - len(ids) + 1)):
             logits, cache = self.net.step(torch.tensor([ids]), cache)
             token = int(logits[0].argmax())
@@ -75,41 +122,28 @@ class Neural:
                 ended = token == EOS
                 break
             generated.append(token)
-            # A small model can loop. The fourth copy of the same 12 tokens ends the answer as incomplete.
-            if len(generated) >= 12:
-                gram = tuple(generated[-12:])
-                seen[gram] += 1
-                if seen[gram] == 4:
-                    break
+            if looped(generated):
+                repeated = True
+                break
             ids = [token]
         return Completion(
             self.tok.decode(generated),
             ended,
             sum(losses) / len(losses) if losses else math.inf,
             len(generated),
+            repeated,
         )
 
     @staticmethod
-    @lru_cache(maxsize=1)
     def reference_index():
-        from .references import References
+        from .references import index
 
-        return References()
+        return index()
 
     def search(self, prompt, count=3):
         if self._index is None:
             self._index = self.reference_index()
         return self._index.search(prompt, count)
-
-    def related(self, prompt):
-        from .references import describe
-
-        if not prompt.strip():
-            raise ValueError("Type a description after /related.")
-        matches = self.search(prompt)
-        if not matches:
-            return "No matching examples in the training corpus."
-        return "\n\n".join(describe(r) for score, r in matches)
 
     def prefers_code(self, prompt):
         """Check a competing code hypothesis before a specialist takes over."""
@@ -117,6 +151,7 @@ class Neural:
         if not hits:
             return False
         strength, candidate = hits[0]
+        # answer.might_be_code() checks the same before loading the model. Keep the two in step.
         if candidate["kind"] not in ("function", "repair") or strength < 0.4:
             return False
         try:
@@ -140,13 +175,54 @@ class Neural:
         parts = losses.split(selected.sum(1).tolist())
         return [float(0.5 * p.mean() + 0.5 * p[:8].mean()) for p in parts]
 
-    def propose(self, prompt, language="Python"):
-        """Always decode first. Use related evidence to check the generated answer."""
+    def with_references(self, prompt, language, refs):
+        """A draft generated from the request and its references, or None when it isn't worth showing."""
+        from .skills import check_code
+        from .tools import context
+
+        text = context(prompt, refs, self.tok)
+        # context() leaves out a reference that doesn't fit, so only those in the prompt are cited.
+        used = tuple(
+            r for r in refs[:2] if (f"Reference: {r.title[:120]}\n" + r.code.partition("\n")[0]) in text
+        )
+        if not used:
+            return None
+        generated = self.generate(text)
+        answer = generated.text.strip()
+        if answer.startswith(REFUSAL):
+            return answer, None
+        if not (generated.ended and answer and generated.nll < self.unsure_nll):
+            return None
+        try:
+            tree = check_code(answer, language)
+        except ValueError:
+            return None
+        if tree is not None and not tree.body:
+            return None
+        self.cited = used
+        count = f"{len(used)} example{'s' if len(used) > 1 else ''}"
+        if generated.nll < self.ref_nll:
+            return f"This draft used {count}. Review it before running.", answer
+        return f"This draft used {count}, and the model wasn't sure about it. Test it carefully before you rely on it.", answer
+
+    def propose(self, prompt, language="Python", refs=()):
+        """Always decode first. Use related evidence to check the generated answer.
+
+        With references, a confident draft generated from them comes first, and self.cited holds the
+        references in its prompt. Otherwise the request is answered without them, as below.
+        """
         from .references import describe
         from .skills import check_code, parse_python
 
+        if refs:
+            self.cited = ()
+            if found := self.with_references(prompt, language, refs):
+                return found
         generated = self.generate(prompt)
         answer = generated.text.strip()
+        if answer.startswith(REFUSAL):
+            # The model's own refusal is an answer, not code to show or save.
+            return answer, None
         valid = generated.ended and bool(answer)
         if valid:
             try:
@@ -156,7 +232,7 @@ class Neural:
                 valid = False
         if language != "Python":
             # The related examples are all Python, so they cannot check this answer.
-            if valid and generated.nll < DRAFT_NLL:
+            if valid and generated.nll < self.draft_nll:
                 return (
                     f"The Transformer generated this {language} draft. Review it before running.",
                     answer,
@@ -167,6 +243,8 @@ class Neural:
             )
         hits = self.search(prompt, 8)
         if not hits:
+            if valid and generated.nll < self.unsure_nll:
+                return draft_note(generated.nll, self.draft_nll), answer
             return (
                 "I could not connect that request to the Python tasks I know. Can you include an example input and the expected result?",
                 None,
@@ -186,7 +264,14 @@ class Neural:
                 )
             # A confident draft of its own beats a retrieved task the model finds far less likely,
             # such as "two sum" for "multiply two numbers".
-            if valid and generated.nll < DRAFT_NLL and generated.nll <= nll / 2:
+            if valid and generated.nll < self.draft_nll and generated.nll <= nll / 2:
+                return (
+                    "This is an unverified Transformer draft. Check that the function matches your request.",
+                    answer,
+                )
+            # The model's own draft of the function the request describes beats a stored answer to a
+            # different task, such as reverse_words for "reverse a string".
+            if valid and names_request(tree, prompt):
                 return (
                     "This is an unverified Transformer draft. Check that the function matches your request.",
                     answer,
@@ -208,7 +293,7 @@ class Neural:
                         f"I interpreted your request as “{record['title']}”. Check the generated code against your input.",
                         retry.text,
                     )
-        if valid and generated.nll < DRAFT_NLL and strength >= 0.30:
+        if valid and generated.nll < self.draft_nll and strength >= 0.30:
             return (
                 "This is an unverified Transformer draft. Check that the function matches your request.",
                 answer,
@@ -219,6 +304,8 @@ class Neural:
                 + describe(first),
                 None,
             )
+        if valid and generated.nll < self.unsure_nll:
+            return draft_note(generated.nll, self.draft_nll), answer
         return "I could not verify a complete answer. A related topic is “" + first[
             "title"
         ] + "”. Can you share a small input and your expected output?", None

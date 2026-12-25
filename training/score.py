@@ -72,9 +72,10 @@ def main():
     torch.manual_seed(410)
     netpath = args.checkpoint
     tok = Tokenizer.from_file(str(netpath.parent / "bpe.json"))
-    net = Transformer(tok.get_vocab_size()).eval()
-    if not args.random:
-        net.load_state_dict(torch.load(netpath, weights_only=True, map_location="cpu")["weights"])
+    state = None if args.random else torch.load(netpath, weights_only=True, map_location="cpu")
+    net = Transformer(tok.get_vocab_size(), **(state or {}).get("config", {})).eval()
+    if state:
+        net.load_state_dict(state["weights"])
     data = list(read(f"real-{args.split}.jsonl"))
     scores = {"checkpoint": "initial" if args.random else netpath.name, "split": args.split}
     for kind in ("source", "fix"):

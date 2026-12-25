@@ -7,7 +7,9 @@ npm install -g codeseed-cli
 codeseed
 ```
 
-This package is a launcher for the Python package [codeseed](https://pypi.org/project/codeseed/). You need [Python](https://www.python.org/downloads/) 3.10 or newer. The first run installs CodeSeed and PyTorch into `~/.codeseed`, which takes a few minutes, then downloads the model from Hugging Face. After that, CodeSeed works offline.
+The npm package named `codeseed` is a different tool; CodeSeed's is `codeseed-cli`.
+
+This package is a launcher for the Python package [codeseed](https://pypi.org/project/codeseed/). You need [Python](https://www.python.org/downloads/) 3.10 or newer. The first run installs CodeSeed and PyTorch into `~/.codeseed`, which takes a few minutes, then asks before it downloads the model from Hugging Face (about 245 MB). After that, CodeSeed works offline.
 
 If Python is installed somewhere unusual, set `CODESEED_PYTHON` to its path.
 
