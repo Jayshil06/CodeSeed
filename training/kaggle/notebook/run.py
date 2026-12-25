@@ -88,8 +88,9 @@ def fresh(data, name):
         os.remove(partial)
     return False
 
-code = os.path.dirname(os.path.dirname(found("training/kaggle/train.py")))
-shutil.copytree(code, "/tmp/code")
+# bootstrap.py sets CODESEED_SOURCE to a clone of the repository. Otherwise the code comes from the code dataset.
+code = os.environ.get("CODESEED_SOURCE") or os.path.dirname(os.path.dirname(found("training/kaggle/train.py")))
+shutil.copytree(code, "/tmp/code", ignore=shutil.ignore_patterns(".git"))
 if shutil.which("nvidia-smi"):
     subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv"])
 data = found("data/pretrain.bin")
