@@ -312,6 +312,16 @@ class CLITests(unittest.TestCase):
             with self.subTest(code=broken), self.assertRaisesRegex(ValueError, "Nothing was saved"):
                 check_code(broken, "C")
 
+    def test_codeseed_1_2_is_opt_in_with_its_pack(self):
+        self.assertEqual(assets.selected, "codeseed-1.1")
+        try:
+            self.assertIn("Using CodeSeed 1.2", self.send("/model codeseed-1.2"))
+            self.assertIn("references.db", assets.names())
+            self.assertIn("codeseed-1.2", assets.REFERENCE_MODELS)
+        finally:
+            assets.choose("codeseed-1.1")
+        self.assertNotIn("references.db", assets.names())
+
     def test_model_selection(self):
         self.assertIn("● codeseed-1.1", self.send("/model"))
         self.assertIn("Using CodeSeed 1.1", self.send("/model CodeSeed 1.1"))

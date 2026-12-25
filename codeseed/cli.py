@@ -16,7 +16,8 @@ def consent(model, assume=False):
     """Ask before the one-time model download. Anything but yes declines."""
     if assume:
         return True
-    note = f"{model} isn't installed yet. It's about 245 MB and runs on your computer. Cloud plans are coming soon."
+    size = assets.SIZES[assets.selected]
+    note = f"{model} isn't installed yet. It's about {size} and runs on your computer. Cloud plans are coming soon."
     if sys.stdout.isatty():
         say(note, ui.ICON)
     else:
@@ -64,7 +65,7 @@ def prepare_model(opts):
         # File commands and /help still work. A request that needs the model says how to install it.
         assets.offline = f"{model} isn't installed. Run codeseed again and answer y, or run codeseed --yes."
         return None
-    print("Downloading the model files, about 245 MB. This happens once.", file=sys.stderr)
+    print(f"Downloading the model files, about {assets.SIZES[assets.selected]}. This happens once.", file=sys.stderr)
     try:
         with ui.working("Downloading the model"):
             assets.download()

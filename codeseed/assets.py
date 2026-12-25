@@ -4,14 +4,20 @@ import os
 from importlib.resources import files
 from pathlib import Path
 
-# An exact commit, so a new model upload never changes an installed CLI.
+# Exact commits, so a new model upload never changes an installed CLI.
 REVISION = "3ccbe76288f668df4e31a998bca5e047c2dca21c"
+REVISION_1_2 = "0000000000000000000000000000000000000000"  # set to the Hugging Face commit of CodeSeed 1.2
 # Models the CLI offers, by the name /model and --model take: display name, repository, commit.
-MODELS = {"codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION)}
+MODELS = {
+    "codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION),
+    "codeseed-1.2": ("CodeSeed 1.2", "jayshil06/CodeSeed-1", REVISION_1_2),
+}
 DEFAULT = "codeseed-1.1"
 # Models trained with references in the prompt. CodeSeed 1.1 was not, so it answers without them.
-# CodeSeed 1.2 joins only if its evaluation shows that references help.
-REFERENCE_MODELS = set()
+# CodeSeed 1.2 was, but it didn't pass the gate for the default (docs/training.md), so it is opt-in.
+REFERENCE_MODELS = {"codeseed-1.2"}
+# The download size of each model's files, for the question before the download.
+SIZES = {"codeseed-1.1": "245 MB", "codeseed-1.2": "415 MB"}
 selected = DEFAULT
 # Why the model files are unavailable, set after a failed or declined download. Later requests then
 # use only cached files instead of waiting on the network again, and show this reason.
@@ -26,7 +32,7 @@ NAMES = (
     "references.jsonl",
 )
 # Files only some models publish, such as the reference pack of a model trained to use references.
-EXTRA = {}
+EXTRA = {"codeseed-1.2": ("references.db",)}
 
 
 def names():
