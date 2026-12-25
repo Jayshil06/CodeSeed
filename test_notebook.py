@@ -26,6 +26,7 @@ class NotebookTests(unittest.TestCase):
             # Kaggle's folders, moved into the temporary one
             source = RUN.read_text(encoding="utf8").replace('"/kaggle/', f'"{root}/')
             source = source.replace('"/tmp/code', f'"{root}/code')
+            self.assertNotRegex(source, r"[\"'](?:/kaggle|/tmp)\b")  # never touch the real folders
             ran = []
 
             def run(args, **options):
