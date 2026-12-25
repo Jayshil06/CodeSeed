@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces a run still in progress, so queued macOS jobs don't pile up and get cancelled.
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   PYTHONIOENCODING: utf-8
 
