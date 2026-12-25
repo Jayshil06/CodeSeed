@@ -38,8 +38,11 @@ _ASKS_EXAMPLE = ("expected output?", "expected result?")
 _QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
 # The least coverage for a local example to enter the prompt. Tune it on development splits only.
 TAU = 0.5
-# The least coverage for a solution from the pack to be shown when the model has no answer it trusts.
-TAU_SHOW = 0.8  # shortcut: a first guess, until it is measured on MBPP's development splits
+# The least coverage for a solution from the pack to be shown when the model has no answer it trusts, or
+# None for never. Off: on MBPP's development splits the pack's closest tested solution passed only 7 of 30
+# tasks at 0.8 and 12 of 138 at 0.5, short of the 60% the fallback needs, since a similar task's solution
+# rarely solves the request. /related still shows pack examples on request.
+TAU_SHOW = None
 # Pack sources whose answers passed tests: OpenCodeInstruct keeps rows that passed all their unit
 # tests, and self-oss-instruct kept answers that passed the tests generated with them.
 TESTED = ("OpenCodeInstruct ", "self-oss-instruct ")
@@ -104,7 +107,7 @@ def tested(prompt, lang):
     """The pack's tested solution to the task most like the request, or None. Never downloads."""
     from . import tools
 
-    if lang != "Python" or tools.pack_path() is None:
+    if TAU_SHOW is None or lang != "Python" or tools.pack_path() is None:
         return None
     found = [r for r in tools.examples(prompt, lang) if r.source.startswith(TESTED) and r.score >= TAU_SHOW]
     return max(found, key=lambda r: r.score, default=None)
