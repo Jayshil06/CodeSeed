@@ -16,6 +16,16 @@ _CODE_REQUEST = re.compile(
     r"|\bdef \w+\(|`\w+\(|\bfunction `\w+|your code should pass",
     re.I | re.S,
 )
+# The API templates build a CRUD web app, so a request that names none of these wants other code, such as
+# "validate a credit card number with the Luhn algorithm".
+_API_WORDS = re.compile(
+    r"\b(?:apis?|crud|endpoints?|rest(?:ful)?|fastapi|backend|database|sqlite|records?)\b", re.I
+)
+# With several matching objects, the docs answer only a question about one, such as "how do I use json.dumps".
+_DOCS_QUESTION = re.compile(
+    r"\s*(?:explain|describe|what(?:'s| is| are| does| do)|how (?:does|do|to)|docs?\b|documentation|help (?:on|with))\b",
+    re.I,
+)
 # A question about languages, such as "what is the difference between java and python", is not a request for code.
 _QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
 # The least coverage for a local example to enter the prompt. Tune it on development splits only.
@@ -103,13 +113,16 @@ def respond(session, prompt, lang=None):
     ) and session.neural().prefers_code(prompt):
         session.program = None
         return draft(session, prompt)
+    if result.intent in ("api", "missing") and not _API_WORDS.search(prompt):
+        session.program = None
+        return draft(session, prompt)
     if result.intent == "talk":
         if result.text and not result.text.startswith(("#", "def ", "@")):
             return result.text, None
     if result.intent == "docs":
         # Docs answer a request that names a Python object, or a short question about one.
         names = match(prompt)
-        if len(names) == 1 or (names and len(prompt.split()) <= 8):
+        if len(names) == 1 or (names and _DOCS_QUESTION.match(prompt)):
             return reference(prompt), None
         session.program = None
         return draft(session, prompt)

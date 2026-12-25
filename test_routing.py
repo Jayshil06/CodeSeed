@@ -94,6 +94,24 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(respond(self.session, prompt), ("draft", "def f():\n    return 1"))
         self.assertEqual(self.session.generator.calls, [(prompt, "Python")])
 
+    def test_templates_need_their_words(self):
+        # The intent model can call a coding task an API or a docs question. Without the words for one, it is code.
+        for intent, prompt in [
+            ("api", "validate a credit card number with the Luhn algorithm"),
+            ("missing", "validate a credit card number with the Luhn algorithm"),
+            ("docs", "kill a process by pid"),
+            ("docs", "write a bomb defusal game"),
+        ]:
+            with self.subTest(intent=intent, prompt=prompt):
+                self.session.generator.calls.clear()
+                self.session.language = FakeLanguage(intent)
+                self.assertEqual(respond(self.session, prompt), ("draft", "def f():\n    return 1"))
+                self.assertEqual(self.session.generator.calls, [(prompt, "Python")])
+        self.session.language = FakeLanguage("docs")
+        note, code = respond(self.session, "how does json.dump differ from json.dumps")
+        self.assertIsNone(code)
+        self.assertIn("Which Python object do you mean?", note)
+
     def test_full_language_names_beat_short_forms(self):
         self.assertEqual(
             named("Write a Python function remove_chars(s, c) that deletes every character in c"),
