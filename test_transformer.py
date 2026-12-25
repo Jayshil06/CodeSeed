@@ -62,6 +62,20 @@ class GenerationRules(unittest.TestCase):
         self.assertTrue(similar.ended)
         self.assertFalse(similar.repeated)
 
+    def test_each_model_has_its_own_thresholds(self):
+        from codeseed import assets
+        from codeseed.neural import THRESHOLDS
+
+        with patch("codeseed.neural.load_weights", return_value=(None, None)):
+            with patch.object(assets, "selected", "codeseed-1.2"):
+                n = Neural()
+                self.assertEqual((n.draft_nll, n.unsure_nll, n.ref_nll), THRESHOLDS["codeseed-1.2"])
+                # An explicit checkpoint, as the evaluation scripts load, keeps the defaults.
+                self.assertEqual(Neural("x.pt").draft_nll, THRESHOLDS["codeseed-1.1"][0])
+            self.assertEqual(Neural().draft_nll, THRESHOLDS["codeseed-1.1"][0])
+        # 1.2 is surer of its wrong answers, so its bars are lower.
+        self.assertLess(THRESHOLDS["codeseed-1.2"][0], THRESHOLDS["codeseed-1.1"][0])
+
     def test_unsure_drafts_are_shown_with_a_warning(self):
         neural = Neural.__new__(Neural)
         code = "def add_numbers(a, b):\n    return a + b"

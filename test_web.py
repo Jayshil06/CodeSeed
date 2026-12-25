@@ -141,6 +141,11 @@ class Fake(unittest.TestCase):
         return out.getvalue()
 
 
+def neural_unsure():
+    """A surprisal between the references threshold and the unsure one, for the default model."""
+    return (Neural.ref_nll + Neural.unsure_nll) / 2
+
+
 class WebTests(Fake):
     def test_python_docs_examples_have_their_license(self):
         url = "https://docs.python.org/3/library/functools.html"
@@ -472,6 +477,13 @@ class ReferenceTests(Fake):
         self.assertEqual(self.session.pinned, [])
         self.ask("write a function that returns one", neural, generate)
         self.assertEqual(generate.call_args.args, ("write a function that returns one",))
+
+    def test_an_unsure_draft_from_references_comes_with_a_warning(self):
+        neural, generate = model(Completion(PRIME, True, neural_unsure(), 40))
+        out, _ = self.ask("write a function that checks if a number is prime", neural, generate, [reference()])
+        self.assertIn("This draft used 1 example, and the model wasn't sure about it.", out)
+        self.assertEqual(generate.call_count, 1)  # shown, not regenerated without the references
+        self.assertEqual(self.session.sources, [reference()])
 
     def test_an_untrusted_draft_falls_back_to_the_plain_request(self):
         plain = "def is_prime(n):\n    return n > 1"
