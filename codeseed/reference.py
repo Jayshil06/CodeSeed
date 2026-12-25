@@ -33,7 +33,8 @@ def _builtin(obj):
 def index():
     found = {}
     for t in TYPES:
-        for attr, obj in vars(t).items():
+        for attr in vars(t):
+            obj = getattr(t, attr)  # unwraps static and class methods, which vars() leaves wrapped
             if not attr.startswith("_") and callable(obj) and (entry := _builtin(obj)):
                 found[f"{t.__name__}.{attr}"] = entry
     for module in C_MODULES:

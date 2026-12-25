@@ -27,8 +27,13 @@ _DOCS_QUESTION = re.compile(
     r"\s*(?:explain|describe|what(?:'s| is| are| does| do)|how (?:does|do|to)|docs?\b|documentation|help (?:on|with))\b",
     re.I,
 )
-# An example the user gives after a request went unanswered, as the answer asked: "input [1, 2] output 3".
-_EXAMPLE = re.compile(r"->|=>|==|\b(?:input|output|returns?|expected|example|for instance|e\.g\.)\b", re.I)
+# A reply that starts like an example, as the answer asked: "input [1, 2] output 3", "123 -> 6".
+_EXAMPLE = re.compile(
+    r"\s*(?:input|output|example|for example|for instance|e\.g\.|expected|returns?)\b|[^\n]*?(?:->|=>|==|→)",
+    re.I,
+)
+# The notes that ask for an example input and output.
+_ASKS_EXAMPLE = ("expected output?", "expected result?")
 # A question about languages, such as "what is the difference between java and python", is not a request for code.
 _QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
 # The least coverage for a local example to enter the prompt. Tune it on development splits only.
@@ -114,10 +119,9 @@ def draft(session, prompt, lang="Python"):
     neural = session.neural()
     note, code = neural.propose(prompt, lang, refs) if refs else neural.propose(prompt, lang)
     session.sources = list(neural.cited) if refs else []
-    # The answer asks for an example input and output. The next message can add one to this request.
-    session.unanswered = prompt if code is None and not note.startswith(REFUSAL) else ""
     if code is None and not note.startswith(REFUSAL) and (found := tested(prompt, lang)):
         session.sources = [found]
+        session.unanswered = ""
         dataset = found.source.split()[0]
         return (
             f"I couldn't write an answer I trust, so here is a solution to a similar task from {dataset},"
@@ -125,6 +129,8 @@ def draft(session, prompt, lang="Python"):
             # The attribution its license asks for travels with the code when it is saved.
             f"# From {found.source} ({found.license}): {found.url}\n{found.code}",
         )
+    # The note may ask for an example input and output. The next message can add one to this request.
+    session.unanswered = prompt if code is None and note.endswith(_ASKS_EXAMPLE) else ""
     return note, code
 
 
@@ -132,8 +138,10 @@ def respond(session, prompt, lang=None):
     check_safety(prompt)
     session.sources = []
     earlier, session.unanswered = session.unanswered, ""
-    if earlier and _EXAMPLE.search(prompt) and not wants_code(prompt):
+    if earlier and _EXAMPLE.match(prompt) and not (wants_code(prompt) or _DOCS_QUESTION.match(prompt)):
         prompt = f"{earlier}\nExample: {prompt.strip()}"
+        check_safety(prompt)  # each part passed alone, but together they can ask for more
+        lang = None  # the earlier request names the language, or a file name added it to the reply
     lang = lang or (None if _QUESTION.match(prompt) else named(prompt)) or "Python"
     if lang != "Python":
         # The intent model and API templates are Python only.

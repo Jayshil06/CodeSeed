@@ -126,6 +126,7 @@ class Session:
         self.sources = []  # references behind the last answer, for its footer and /sources
         self.pinned = []  # /web references for the next code request
         self._loading = threading.Lock()  # held while preload() builds the Transformer
+        self._import_error = None  # why the preload couldn't import PyTorch, if it couldn't
         self.unanswered = ""  # a request the model couldn't answer, which an example can complete
 
     def forget(self):
@@ -149,9 +150,13 @@ class Session:
 
         def work():
             try:
-                from .neural import Neural
-                from .references import index
-
+                try:
+                    from .neural import Neural
+                    from .references import index
+                except Exception as exc:
+                    # Importing PyTorch again after a failed import raises confusing errors, so keep this one.
+                    self._import_error = exc
+                    return
                 self.generator = self.generator or Neural()
                 index()  # the example index that Python answers search, about 2 s to build
             except Exception:
@@ -161,16 +166,21 @@ class Session:
 
         threading.Thread(target=work, daemon=True).start()
 
-    def neural(self):
-        # Wait for a preload in short steps, so Ctrl+C still stops the wait on Windows.
+    def _wait(self):
+        """Wait for a preload in short steps, so Ctrl+C still stops the wait on Windows."""
         while not self._loading.acquire(timeout=0.1):
             pass
         self._loading.release()
+
+    def neural(self):
+        self._wait()
         if self.generator is None:
             # An interrupted PyTorch import cannot be retried, so finish it before stopping.
             pressed = []
             previous = signal.signal(signal.SIGINT, lambda *_: pressed.append(True))
             try:
+                if self._import_error:
+                    raise ImportError(str(self._import_error)) from self._import_error
                 from .neural import Neural
             except ImportError as exc:
                 raise ValueError(
@@ -202,6 +212,7 @@ class Session:
 
     def choose_model(self, name):
         if name:
+            self._wait()  # a preload must not finish with the old model's files
             before = assets.selected
             assets.choose(name.strip('"'))
             if assets.selected != before:

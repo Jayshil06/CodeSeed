@@ -463,6 +463,9 @@ class DocsTests(unittest.TestCase):
             with self.subTest(query=query):
                 self.assertTrue(reference(query).startswith(name), reference(query)[:80])
         self.assertTrue(reference("explain os.path.join").startswith("posixpath.join("))
+        # Static and class methods show their own docs and signature.
+        self.assertNotIn("static method", reference("what does str.maketrans do").split("\n\n")[1])
+        self.assertTrue(reference("explain dict.fromkeys").startswith("dict.fromkeys(iterable, value=None, /)"))
         self.assertTrue(reference("what does os.path.exists do").startswith("genericpath.exists("))
         # Bare words stay out: "list" alone is too common in requests to mean the list type.
         self.assertNotIn("list", reference.__globals__["match"]("sort a list of numbers"))

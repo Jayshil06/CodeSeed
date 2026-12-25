@@ -417,6 +417,31 @@ class CLITests(unittest.TestCase):
             session.preload()
             self.assertEqual(session.neural(), "model")  # a failed preload is retried by the request
 
+    def test_a_failed_preload_import_is_explained_and_not_retried(self):
+        import sys
+
+        session = Session(self.root, lambda diff: False, interactive=True)
+        with patch.dict(sys.modules, {"codeseed.neural": None}):  # makes the import fail
+            session.preload()
+            session._wait()
+        # Importing PyTorch again after a failure raises confusing errors, so the request reports this one.
+        with self.assertRaisesRegex(ValueError, "Reinstall CodeSeed"):
+            session.neural()
+
+    def test_choosing_a_model_waits_for_the_preload(self):
+        built = []
+
+        class Slow:
+            def __init__(self):
+                time.sleep(0.3)
+                built.append(self)
+
+        session = Session(self.root, lambda diff: False, interactive=True)
+        with patch("codeseed.neural.Neural", Slow), redirect_stdout(StringIO()):
+            session.preload()
+            session.choose_model("codeseed-1.1")
+            self.assertEqual(len(built), 1)
+
     def test_a_model_downloads_its_own_files(self):
         fetched = []
         with (

@@ -148,6 +148,11 @@ class WebTests(Fake):
         out = self.send(f"/web {url}")
         self.assertIn("I found 1 code block at docs.python.org. It's an untrusted example", out)
         self.assertEqual(self.session.sources[0].license, "PSF-2.0 OR 0BSD")
+        # Before Python 3.8.6 the examples were PSF-2.0 only.
+        self.assertEqual(net.site_license("https://docs.python.org/2.7/library/functools.html"), "PSF-2.0")
+        self.assertEqual(net.site_license("https://docs.python.org/3.7/library/functools.html"), "PSF-2.0")
+        self.assertEqual(net.site_license("https://docs.python.org/3.12/library/functools.html"), "PSF-2.0 OR 0BSD")
+        self.assertEqual(net.site_license("https://docs.example.com/3/a.html"), "unknown")
 
     def test_code_blocks_from_a_page(self):
         url = "https://docs.example.com/json"

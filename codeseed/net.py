@@ -40,8 +40,6 @@ STACK_EXCHANGE = re.compile(
     r"mathoverflow\.net)$"
 )
 _licenses = {}
-# Sites whose code examples have one stated license. Python's docs examples are PSF-2.0 or 0BSD since 3.8.6.
-SITE_LICENSES = {"docs.python.org": "PSF-2.0 OR 0BSD"}
 
 
 def check(url):
@@ -151,6 +149,18 @@ def _read(url, timeout, accept):
         return body.decode("utf-8", errors="replace"), kind, final
 
 
+def site_license(url):
+    """The license a site states for its code examples, or "unknown"."""
+    parts = urlsplit(url)
+    if parts.hostname != "docs.python.org":
+        return "unknown"
+    # Python's docs examples are PSF-2.0, and also 0BSD from Python 3.8.6 on.
+    version = parts.path.strip("/").split("/")[0]
+    if version in ("3", "dev") or re.fullmatch(r"3\.(?:[89]|\d\d)", version):
+        return "PSF-2.0 OR 0BSD"
+    return "PSF-2.0"
+
+
 def github_license(owner, repo):
     """The SPDX id GitHub reports for a repository, or "unknown". Found ids are kept for the session."""
     key = f"{owner}/{repo}".lower()
@@ -229,7 +239,7 @@ def fetch(url):
         target = url = final
     repo = RAW.match(target)
     source = f"{repo[1]}/{repo[2]} {repo[3]}" if repo else urlsplit(url).hostname
-    license = github_license(repo[1], repo[2]) if repo else SITE_LICENSES.get(urlsplit(target).hostname, "unknown")
+    license = github_license(repo[1], repo[2]) if repo else site_license(target)
     name = PurePosixPath(urlsplit(target).path).name
     if kind == "text/html":
         page = _Page()

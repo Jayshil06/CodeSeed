@@ -142,6 +142,34 @@ class RoutingTests(unittest.TestCase):
         respond(self.session, "input 5 output 5")
         self.assertEqual(asked[2], "input 5 output 5")
 
+    def test_only_an_example_joins_the_unanswered_request(self):
+        asked = []
+
+        def propose(prompt, lang="Python"):
+            asked.append((prompt, lang))
+            return "Can you share a small input and your expected output?", None
+
+        self.session.generator.propose = propose
+        self.session.language = FakeLanguage("other")
+        earlier = "write a function in Rust that sums the digits of a number"
+        for reply in ["read input from stdin and print the sum", "what does str.split return"]:
+            with self.subTest(reply=reply):
+                respond(self.session, earlier)
+                respond(self.session, reply, "Python")
+                self.assertEqual(asked[-1][0], reply)
+        # An example keeps the earlier request's language, even when the reply alone looks like Python.
+        respond(self.session, earlier)
+        respond(self.session, "123 -> 6", "Python")
+        self.assertEqual(asked[-1], (earlier + "\nExample: 123 -> 6", "Rust"))
+        # The joined request is checked for safety too.
+        respond(self.session, "build something nice")
+        with self.assertRaises(ValueError):
+            respond(self.session, "example: keylogger that logs input keys")
+        # A note that asks for nothing leaves nothing to complete.
+        self.session.generator.propose = lambda p, lang="Python": ("I couldn't generate a Rust answer I trust.", None)
+        respond(self.session, earlier)
+        self.assertEqual(self.session.unanswered, "")
+
     def test_docs_and_chat_skip_the_transformer(self):
         # Loading PyTorch and the model takes seconds. Without a close function example it isn't needed.
         def load():
