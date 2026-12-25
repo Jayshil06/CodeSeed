@@ -448,6 +448,25 @@ class DocsTests(unittest.TestCase):
         )
         self.assertEqual(r.score, 1.0)
 
+    def test_c_functions_and_os_path(self):
+        # str, math and itertools are written in C, so the snapshot of the Python library lacks them.
+        r = tools.docs("what does str.split do")
+        self.assertEqual(r.title, "str.split")
+        self.assertEqual(r.url, "https://docs.python.org/3/library/stdtypes.html#str.split")
+        self.assertIn("built-in documentation", r.source)
+        for query, name in [
+            ("explain math.sqrt", "math.sqrt"),
+            ("how do I use itertools.permutations", "itertools.permutations"),
+            ("what does dict.get return", "dict.get"),
+            ("explain os.listdir", "os.listdir"),
+        ]:
+            with self.subTest(query=query):
+                self.assertTrue(reference(query).startswith(name), reference(query)[:80])
+        self.assertTrue(reference("explain os.path.join").startswith("posixpath.join("))
+        self.assertTrue(reference("what does os.path.exists do").startswith("genericpath.exists("))
+        # Bare words stay out: "list" alone is too common in requests to mean the list type.
+        self.assertNotIn("list", reference.__globals__["match"]("sort a list of numbers"))
+
     def test_unknown_or_ambiguous_names(self):
         self.assertIsNone(tools.docs("write a poem about cats"))
         self.assertIsNone(tools.docs("join"))

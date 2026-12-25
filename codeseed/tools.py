@@ -368,10 +368,12 @@ def docs(query):
     if len(names) != 1:
         return None
     name = names[0]
-    sig, doc, source, line = reference.index()[name]
+    sig, doc, _, _ = reference.index()[name]
+    module = name.split(".")[0]
+    page = "stdtypes" if module in {t.__name__ for t in reference.TYPES} else module
     # shortcut: private modules such as ntpath have no page of their own, so their links miss
-    url = f"https://docs.python.org/3/library/{name.split('.')[0]}.html#{name}"
-    where = f"Python {reference.VERSION} library reference, {source} line {line}"
+    url = f"https://docs.python.org/3/library/{page}.html#{name}"
+    where = reference.where(name)
     code = name + sig + "\n" + doc.split("\n\n")[0]
     ref = clean(Reference(name, code, "Python", where, "PSF-2.0", url))
     return ref and replace(ref, score=coverage(query, ref))
