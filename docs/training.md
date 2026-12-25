@@ -114,7 +114,28 @@ Turn references on by default with 1.2 only if all of these hold:
 - Its median latency with references is at most 1.6 times its latency without them.
 - The share of shown drafts that pass doesn't drop.
 
-The `gate` entry in `eval/rag1.json`, also the last line of the log, checks the first two. Measure the other three with the CLI on a laptop. If any check fails, ship the tool interface with 1.1 and keep answers without references. Tune the coverage threshold and other settings only on MBPP's validation and prompt splits, never on the test split. To ship 1.2, publish `rag1/transformer.pt` and `pack/references.db`, add `references.db` to `NAMES` and the new model to `MODELS` and `REFERENCE_MODELS` in `codeseed/assets.py`, and set `REVISION`.
+The `gate` entry in `eval/rag1.json`, also the last line of the log, checks the first two. Measure the other three with the CLI on a laptop. If any check fails, ship the tool interface with 1.1 and keep answers without references. Tune the coverage threshold and other settings only on MBPP's validation and prompt splits, never on the test split. To ship 1.2, publish `rag1/transformer.pt` and `pack/references.db`, add the new model to `MODELS` and `REFERENCE_MODELS` in `codeseed/assets.py`, list `references.db` for it in `EXTRA`, and set `REVISION`.
+
+### The first run of CodeSeed 1.2
+
+The first run, on 25 December 2026, took 5 hours 27 minutes on 2 × T4:
+
+- **Pack:** 199,082 references in 168.7 MB, 44 minutes to build. The decontamination left out 18,647 of 100,000 OpenCodeInstruct rows and 1,349 self-oss-instruct pairs.
+- **Training pairs:** the 90-minute limit stopped the build at 69,281 of 142,717 examples. 51,452 of them have references.
+- **Fine-tune:** 998 steps. The final validation loss was 1.482 on held-out code, where 1.1 had 1.484, and 0.294 on held-out pairs.
+
+pass@1 on the test splits, with greedy decoding:
+
+| Model | References | HumanEval (164) | MBPP (257) |
+| --- | --- | --- | --- |
+| 1.1 | none | 14 | 18 |
+| 1.1 | from the pack | 6 | 10 |
+| 1.1 | random | 4 | 2 |
+| 1.2 | none | 10 | 18 |
+| 1.2 | from the pack | 14 | 26 |
+| 1.2 | random | 12 | 18 |
+
+1.2 learned to use references and to ignore unrelated ones. With the pack it solves 8 more MBPP tasks than 1.1, most of them with references that look little like the solution. On HumanEval it only ties 1.1, and without references it solves 4 fewer. None of these differences is significant by McNemar's test. The gate fails on HumanEval, so 1.1 stays the default. For the next run: build all the pairs, by raising `--minutes` or making the search faster, and replay more of 1.1's own pairs so the model keeps its skill without references.
 
 ## Publish a new model
 
