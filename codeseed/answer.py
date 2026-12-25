@@ -122,7 +122,8 @@ def draft(session, prompt, lang="Python"):
         return (
             f"I couldn't write an answer I trust, so here is a solution to a similar task from {dataset},"
             f" “{found.title}”, which passed its tests there. Check that it does what you asked.",
-            found.code,
+            # The attribution its license asks for travels with the code when it is saved.
+            f"# From {found.source} ({found.license}): {found.url}\n{found.code}",
         )
     return note, code
 

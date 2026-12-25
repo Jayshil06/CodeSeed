@@ -114,7 +114,7 @@ class RoutingTests(unittest.TestCase):
         self.session.generator.propose = lambda p, lang="Python": ("I could not verify a complete answer.", None)
         with patch.object(tools, "pack_path", return_value=pack):
             note, code = respond(self.session, prompt)
-            self.assertTrue(code.startswith("def is_prime(n):"), code)
+            self.assertTrue(code.startswith(f"# From OpenCodeInstruct 1a2b (CC-BY-4.0): {url}\ndef is_prime(n):"), code)
             self.assertIn("from OpenCodeInstruct", note)
             self.assertEqual([r.source for r in self.session.sources], ["OpenCodeInstruct 1a2b"])
             # A refusal stays a refusal, and other languages get no Python solution.
