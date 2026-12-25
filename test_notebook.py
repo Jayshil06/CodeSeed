@@ -24,9 +24,11 @@ class NotebookTests(unittest.TestCase):
                 path.touch()
             Path(root, "src").mkdir()
             # Kaggle's folders, moved into the temporary one
-            source = RUN.read_text(encoding="utf8").replace('"/kaggle/', f'"{root}/')
-            source = source.replace('"/tmp/code', f'"{root}/code')
+            source = RUN.read_text(encoding="utf8").replace('"/kaggle/', '"ROOT/')
+            source = source.replace('"/tmp/code', '"ROOT/code')
+            # Checked before the temporary folder goes in: on Linux it is under /tmp itself.
             self.assertNotRegex(source, r"[\"'](?:/kaggle|/tmp)\b")  # never touch the real folders
+            source = source.replace('"ROOT/', f'"{root}/')
             ran = []
 
             def run(args, **options):
