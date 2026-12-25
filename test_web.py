@@ -142,6 +142,13 @@ class Fake(unittest.TestCase):
 
 
 class WebTests(Fake):
+    def test_python_docs_examples_have_their_license(self):
+        url = "https://docs.python.org/3/library/functools.html"
+        self.page(url, "<title>functools</title><pre>@cache\ndef factorial(n):\n    return n * factorial(n - 1) if n else 1</pre>")
+        out = self.send(f"/web {url}")
+        self.assertIn("I found 1 code block at docs.python.org. It's an untrusted example", out)
+        self.assertEqual(self.session.sources[0].license, "PSF-2.0 OR 0BSD")
+
     def test_code_blocks_from_a_page(self):
         url = "https://docs.example.com/json"
         self.page(url, PAGE)

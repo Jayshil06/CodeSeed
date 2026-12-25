@@ -40,6 +40,8 @@ STACK_EXCHANGE = re.compile(
     r"mathoverflow\.net)$"
 )
 _licenses = {}
+# Sites whose code examples have one stated license. Python's docs examples are PSF-2.0 or 0BSD since 3.8.6.
+SITE_LICENSES = {"docs.python.org": "PSF-2.0 OR 0BSD"}
 
 
 def check(url):
@@ -227,7 +229,7 @@ def fetch(url):
         target = url = final
     repo = RAW.match(target)
     source = f"{repo[1]}/{repo[2]} {repo[3]}" if repo else urlsplit(url).hostname
-    license = github_license(repo[1], repo[2]) if repo else "unknown"
+    license = github_license(repo[1], repo[2]) if repo else SITE_LICENSES.get(urlsplit(target).hostname, "unknown")
     name = PurePosixPath(urlsplit(target).path).name
     if kind == "text/html":
         page = _Page()

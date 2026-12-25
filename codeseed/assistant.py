@@ -242,8 +242,10 @@ class Session:
         self.forget()
         self.sources, self.pinned = refs, list(refs)
         self.last_code = "\n\n".join(ref.code for ref in refs)
-        blocks = f"{len(refs)} code block{'s' if len(refs) > 1 else ''} at {refs[0].source}"
-        say(f"I found {blocks}. They're untrusted examples, and I never run them.", ui.ICON)
+        if len(refs) == 1:
+            say(f"I found 1 code block at {refs[0].source}. It's an untrusted example, and I never run it.", ui.ICON)
+        else:
+            say(f"I found {len(refs)} code blocks at {refs[0].source}. They're untrusted examples, and I never run them.", ui.ICON)
         show_references(refs)
         if assets.selected in assets.REFERENCE_MODELS:
             say("\nYour next code request will use them as examples.")
