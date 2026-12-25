@@ -10,5 +10,7 @@ The [MIT license](LICENSE) applies to original CodeSeed software. Third-party ma
 - A reference pack is planned for a later model and is not included yet. Each row will keep its source, license and link. It will draw on:
   - [OpenCodeInstruct](https://huggingface.co/datasets/nvidia/OpenCodeInstruct) by NVIDIA, used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
   - [self-oss-instruct-sc2-exec-filter-50k](https://huggingface.co/datasets/bigcode/self-oss-instruct-sc2-exec-filter-50k) by BigCode, used under the [Open Data Commons Attribution License (ODC-By)](https://opendatacommons.org/licenses/by/1-0/). Its pairs were written by StarCoder2-15B, which is released under the BigCode OpenRAIL-M license; its use restrictions may apply to models trained on its output.
+  - Documented functions in the 10 other languages from public GitHub repositories, through [codeparrot/github-code-clean](https://huggingface.co/datasets/codeparrot/github-code-clean). Each keeps its repository's license: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, CC0-1.0 or the Unlicense.
+  - The CodeSeed exercises and project excerpts of the local example index above.
 
 Before reusing an excerpt, check its project, historical revision and applicable license.
