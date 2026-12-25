@@ -336,7 +336,7 @@ class CLITests(unittest.TestCase):
             download.assert_not_called()
             self.assertIn("Still using CodeSeed 1.1", out)
             self.assertEqual((assets.selected, assets.offline), ("codeseed-1.1", "earlier reason"))
-        self.assertIn("It needs up to 415 MB", err.getvalue() + out)
+        self.assertIn("It needs up to 380 MB", err.getvalue() + out)
         self.assertIn("codeseed --model codeseed-1.2", out)
 
     def test_model_selection(self):

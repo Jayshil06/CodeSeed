@@ -6,7 +6,7 @@ from pathlib import Path
 
 # Exact commits, so a new model upload never changes an installed CLI.
 REVISION = "3ccbe76288f668df4e31a998bca5e047c2dca21c"
-REVISION_1_2 = "0000000000000000000000000000000000000000"  # set to the Hugging Face commit of CodeSeed 1.2
+REVISION_1_2 = "a0105256963d7c6e6e25ff9a35aa41b533ac7abf"
 # Models the CLI offers, by the name /model and --model take: display name, repository, commit.
 MODELS = {
     "codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION),
@@ -17,7 +17,7 @@ DEFAULT = "codeseed-1.1"
 # CodeSeed 1.2 was, but it didn't pass the gate for the default (docs/training.md), so it is opt-in.
 REFERENCE_MODELS = {"codeseed-1.2"}
 # The download size of each model's files, for the question before the download.
-SIZES = {"codeseed-1.1": "245 MB", "codeseed-1.2": "415 MB"}
+SIZES = {"codeseed-1.1": "245 MB", "codeseed-1.2": "380 MB"}
 selected = DEFAULT
 # Why the model files are unavailable, set after a failed or declined download. Later requests then
 # use only cached files instead of waiting on the network again, and show this reason.
