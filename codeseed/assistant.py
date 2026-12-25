@@ -150,8 +150,10 @@ class Session:
         def work():
             try:
                 from .neural import Neural
+                from .references import index
 
                 self.generator = self.generator or Neural()
+                index()  # the example index that Python answers search, about 2 s to build
             except Exception:
                 pass  # the first request that needs the model loads it again and says what failed
             finally:
