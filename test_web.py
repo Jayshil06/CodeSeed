@@ -236,6 +236,7 @@ class WebTests(Fake):
             "metadata.example": ["169.254.169.254"],
             "link.example": ["fe80::1"],
             "ula.example": ["fd00::1"],
+            "sitelocal.example": ["fec0::1"],  # deprecated, but still not a public address
             "multicast.example": ["224.0.0.251"],
             "zero.example": ["0.0.0.0"],
             "shared.example": ["100.64.0.1"],
@@ -273,7 +274,14 @@ class WebTests(Fake):
         # A redirect to a public https page is followed.
         self.page("https://short.example/c", "", status=302, Location="/c2")
         self.page("https://short.example/c2", "x = 1\ny = 2\n", "text/plain")
-        self.assertEqual(net.fetch("https://short.example/c")[0].code, "x = 1\ny = 2")
+        [ref] = net.fetch("https://short.example/c")
+        self.assertEqual((ref.code, ref.url, ref.source), ("x = 1\ny = 2", "https://short.example/c2", "short.example"))
+        # The source and license are those of the page the code came from, not of the typed address.
+        self.page("https://short.example/gh", "", status=302, Location="https://raw.githubusercontent.com/psf/requests/main/src/a.py")
+        self.page("https://raw.githubusercontent.com/psf/requests/main/src/a.py", "x = 1\ny = 2\nz = 3\n", "text/plain")
+        self.page("https://api.github.com/repos/psf/requests/license", '{"license": {"spdx_id": "Apache-2.0"}}', "application/json")
+        [ref] = net.fetch("https://short.example/gh")
+        self.assertEqual((ref.source, ref.license), ("psf/requests src/a.py", "Apache-2.0"))
         for n in range(1, 5):
             self.page(f"https://loop.example/{n}", "", status=302, Location=f"/{n + 1}")
         with self.assertRaisesRegex(ValueError, "redirects too often"):
@@ -293,6 +301,19 @@ class WebTests(Fake):
         [ref] = net.fetch("https://files.example/long.py")
         self.assertLessEqual(len(ref.code.encode()), tools.MAX_CODE)
         self.assertTrue(ref.code.startswith("value_0 = 0\n") and ref.code.endswith("\n..."))
+
+    def test_a_server_that_trickles_is_given_up_on(self):
+        # Each socket wait has its own timeout, so the whole read runs under one limit.
+        class Trickles(io.BytesIO):
+            def read1(self, n=-1):
+                time.sleep(3)
+                return b""
+
+        self.page("https://slow.example/t.py", Trickles(), "text/plain")
+        began = time.monotonic()
+        with self.assertRaisesRegex(ValueError, "slow.example didn't answer within 0.2 seconds"):
+            net.get("https://slow.example/t.py", timeout=0.2)
+        self.assertLess(time.monotonic() - began, 2.5)
 
     def test_spaces_and_accents_in_a_path_are_encoded(self):
         # As a browser sends them. http.client refuses them raw.

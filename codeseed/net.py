@@ -12,6 +12,7 @@ import os
 import re
 import socket
 import string
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -67,7 +68,7 @@ def check(url):
     # shortcut: no IP pinning against DNS rebinding; pin the connection if /web ever runs untyped URLs
     for *_, address in found:
         ip = ipaddress.ip_address(address[0])
-        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+        if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False):
             raise ValueError(f"I don't fetch {host}, because it is a local or private address.")
 
 
@@ -80,11 +81,33 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
 
 
 def get(url, timeout=TIMEOUT, accept="*/*"):
-    """The text and content type of an https page, read within the time and size limits.
+    """The text and content type of an https page, read within the time and size limits, and the
+    address it redirected to, or None.
 
     Every failure is a ValueError with a message for the user.
     """
     check(url)
+    # Socket timeouts apply to each wait, so a server that trickles its headers could hold the CLI for
+    # minutes. The page is read in a thread that the CLI stops waiting for after the time limit.
+    result = []
+
+    def work():
+        try:
+            result.append(_read(url, timeout, accept))
+        except BaseException as exc:  # handed to the waiting thread below
+            result.append(exc)
+
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    worker.join(timeout + 1)
+    if not result:
+        raise ValueError(f"{urlsplit(url).hostname} didn't answer within {timeout} seconds. Try again later.")
+    if isinstance(result[0], BaseException):
+        raise result[0]
+    return result[0]
+
+
+def _read(url, timeout, accept):
     parts = urlsplit(url)
     host = parts.hostname
     # A browser percent-encodes spaces and accented letters in a path, and http.client refuses them raw.
@@ -110,6 +133,7 @@ def get(url, timeout=TIMEOUT, accept="*/*"):
                 if time.monotonic() > deadline:
                     raise TimeoutError
             charset = response.headers.get_content_charset() or "utf-8"
+            final = response.geturl() if response.geturl() != url else None
     except urllib.error.HTTPError as exc:
         if 300 <= exc.code < 400:
             raise ValueError("That page redirects too often, or to an address I can't fetch.") from exc
@@ -120,9 +144,9 @@ def get(url, timeout=TIMEOUT, accept="*/*"):
             raise ValueError(f"{host} didn't answer within {timeout} seconds. Try again later.") from exc
         raise ValueError(f"I couldn't reach {host} ({reason}). Check your internet connection.") from exc
     try:
-        return body.decode(charset, errors="replace"), kind
+        return body.decode(charset, errors="replace"), kind, final
     except LookupError:
-        return body.decode("utf-8", errors="replace"), kind
+        return body.decode("utf-8", errors="replace"), kind, final
 
 
 def github_license(owner, repo):
@@ -131,7 +155,7 @@ def github_license(owner, repo):
     if key not in _licenses:
         try:
             api = f"https://api.github.com/repos/{key}/license"
-            text, _ = get(api, LICENSE_TIMEOUT, "application/vnd.github+json")
+            text, *_ = get(api, LICENSE_TIMEOUT, "application/vnd.github+json")
             spdx = json.loads(text)["license"]["spdx_id"]
         except (ValueError, KeyError, TypeError):
             return "unknown"
@@ -197,7 +221,10 @@ def fetch(url):
         return refs
     blob = BLOB.match(url)
     target = f"https://raw.githubusercontent.com/{blob[1]}/{blob[2]}/{blob[3]}" if blob else url
-    text, kind = get(target)
+    text, kind, final = get(target)
+    # After a redirect, the source, license and link are those of the page the code came from.
+    if final:
+        target = url = final
     repo = RAW.match(target)
     source = f"{repo[1]}/{repo[2]} {repo[3]}" if repo else urlsplit(url).hostname
     license = github_license(repo[1], repo[2]) if repo else "unknown"
