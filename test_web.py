@@ -218,6 +218,7 @@ class WebTests(Fake):
             ("https://user:secret@example.com/a.py", "Remove the user name"),
             ("https://stackoverflow.com/questions/1", "CC BY-SA"),
             ("https://unix.stackexchange.com/q/2", "CC BY-SA"),
+            ("https://stackoverflow.com./questions/1", "CC BY-SA"),
             ("https://[::1/", "valid web address"),
         ):
             with self.subTest(url=url), self.assertRaisesRegex(ValueError, message):

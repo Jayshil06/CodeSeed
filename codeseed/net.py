@@ -55,7 +55,7 @@ def check(url):
         raise ValueError("That isn't a valid web address.")
     if parts.username is not None:
         raise ValueError("Remove the user name and password from the address.")
-    if STACK_EXCHANGE.search(host):
+    if STACK_EXCHANGE.search(host.rstrip(".")):  # "stackoverflow.com." names the same site
         raise ValueError(
             "Stack Exchange content is CC BY-SA, so I don't fetch it. Open it in your browser instead."
         )
