@@ -64,6 +64,18 @@ def wants_code(prompt):
     return bool(_CODE_REQUEST.search(prompt))
 
 
+def might_be_code(prompt):
+    """Whether the example index holds a function close enough to ask the Transformer about.
+
+    Neural.prefers_code() needs such a match too, and this check needs no PyTorch, so docs and chat
+    answers don't wait seconds for the model to load.
+    """
+    from .references import index
+
+    hits = index().search(prompt, 1)
+    return bool(hits) and hits[0][1]["kind"] in ("function", "repair") and hits[0][0] >= 0.4
+
+
 def references(session, prompt, lang):
     """Pinned /web references, best fit first, then up to 2 local examples that cover the request well."""
     pinned, session.pinned = session.pinned, []  # /web references serve the next code request only
@@ -110,7 +122,7 @@ def respond(session, prompt, lang=None):
         "pipeline",
         "docs",
         "talk",
-    ) and session.neural().prefers_code(prompt):
+    ) and might_be_code(prompt) and session.neural().prefers_code(prompt):
         session.program = None
         return draft(session, prompt)
     if result.intent in ("api", "missing") and not _API_WORDS.search(prompt):

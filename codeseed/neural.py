@@ -141,6 +141,7 @@ class Neural:
         if not hits:
             return False
         strength, candidate = hits[0]
+        # answer.might_be_code() checks the same before loading the model. Keep the two in step.
         if candidate["kind"] not in ("function", "repair") or strength < 0.4:
             return False
         try:

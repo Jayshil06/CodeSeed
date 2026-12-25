@@ -94,6 +94,20 @@ class RoutingTests(unittest.TestCase):
         self.assertEqual(respond(self.session, prompt), ("draft", "def f():\n    return 1"))
         self.assertEqual(self.session.generator.calls, [(prompt, "Python")])
 
+    def test_docs_and_chat_skip_the_transformer(self):
+        # Loading PyTorch and the model takes seconds. Without a close function example it isn't needed.
+        def load():
+            raise AssertionError("the Transformer was loaded")
+
+        self.session.neural = load
+        self.session.language = FakeLanguage("docs")
+        note, code = respond(self.session, "what is json.dumps")
+        self.assertIn("json.dumps", note)
+        self.assertIsNone(code)
+        self.session.language = FakeLanguage("talk")
+        self.session.language.predict = lambda prompt, **kw: Result("talk", 0.9, [], "Hi! What should we build?", 0.9)
+        self.assertEqual(respond(self.session, "hii"), ("Hi! What should we build?", None))
+
     def test_templates_need_their_words(self):
         # The intent model can call a coding task an API or a docs question. Without the words for one, it is code.
         for intent, prompt in [
