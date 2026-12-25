@@ -47,6 +47,7 @@ Type a request in plain English, or use a command.
 | `implement binary search` | Writes a Python function |
 | `/raw reverse a string in Rust` | Shows an unchecked draft in another language |
 | `build a student CRUD API with name and email` | Drafts a small FastAPI app |
+| `what does str.split do` | Shows the Python documentation for that name, including built-in types and modules such as `math` and `itertools` |
 | `/read maths.py` | Shows a file |
 | `/fix maths.py divide` | Suggests a fix for one Python function |
 | `/save search.py` | Saves the last answer |
