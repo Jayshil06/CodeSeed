@@ -4,6 +4,7 @@ import codecs
 import os
 import signal
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
@@ -395,6 +396,26 @@ class CLITests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 main()
         self.assertTrue(err.getvalue().startswith("usage: codeseed "), err.getvalue())
+
+    def test_preload_builds_the_model_once(self):
+        built = []
+
+        class Slow:
+            def __init__(self):
+                time.sleep(0.3)
+                built.append(self)
+
+        session = Session(self.root, lambda diff: False, interactive=True)
+        with patch("codeseed.neural.Neural", Slow):
+            session.preload()
+            self.assertIs(session.neural(), built[0])  # waits for the preload instead of loading again
+            self.assertIs(session.neural(), built[0])
+        self.assertEqual(len(built), 1)
+
+        session = Session(self.root, lambda diff: False, interactive=True)
+        with patch("codeseed.neural.Neural", side_effect=[OSError("disk error"), "model"]):
+            session.preload()
+            self.assertEqual(session.neural(), "model")  # a failed preload is retried by the request
 
     def test_a_model_downloads_its_own_files(self):
         fetched = []

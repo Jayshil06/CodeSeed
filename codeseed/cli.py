@@ -109,6 +109,8 @@ def main(argv=None):
     stop = prepare_model(opts)
     if stop is not None:
         return stop
+    if session.editor and assets.ready():
+        session.preload()  # while the first request is typed
     while True:
         images = []
         try:

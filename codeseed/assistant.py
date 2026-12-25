@@ -5,6 +5,7 @@ import re
 import shlex
 import signal
 import sys
+import threading
 from itertools import islice
 from pathlib import Path
 
@@ -124,6 +125,7 @@ class Session:
         self.editor = None
         self.sources = []  # references behind the last answer, for its footer and /sources
         self.pinned = []  # /web references for the next code request
+        self._loading = threading.Lock()  # held while preload() builds the Transformer
 
     def forget(self):
         """Drop the previous answer, file focus and API draft, so a follow-up can't use them."""
@@ -138,7 +140,28 @@ class Session:
             self.model = Decoder()
         return self.model
 
+    def preload(self):
+        """Build the Transformer in the background, so the first code request doesn't wait for it."""
+
+        self._loading.acquire()  # before the thread starts, so a request can't race it
+
+        def work():
+            try:
+                from .neural import Neural
+
+                self.generator = self.generator or Neural()
+            except Exception:
+                pass  # the first request that needs the model loads it again and says what failed
+            finally:
+                self._loading.release()
+
+        threading.Thread(target=work, daemon=True).start()
+
     def neural(self):
+        # Wait for a preload in short steps, so Ctrl+C still stops the wait on Windows.
+        while not self._loading.acquire(timeout=0.1):
+            pass
+        self._loading.release()
         if self.generator is None:
             # An interrupted PyTorch import cannot be retried, so finish it before stopping.
             pressed = []
