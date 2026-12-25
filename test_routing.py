@@ -126,6 +126,22 @@ class RoutingTests(unittest.TestCase):
         self.session.generator.propose = lambda p, lang="Python": ("No trusted draft.", None)
         self.assertEqual(respond(self.session, prompt), ("No trusted draft.", None))
 
+    def test_an_example_completes_an_unanswered_request(self):
+        asked = []
+
+        def propose(prompt, lang="Python"):
+            asked.append(prompt)
+            return ("Can you share a small input and your expected output?", None) if len(asked) == 1 else ("draft", "x = 1")
+
+        self.session.generator.propose = propose
+        self.session.language = FakeLanguage("other")
+        respond(self.session, "write a function that sums the digits of a number")
+        respond(self.session, "input 123 output 6")
+        self.assertEqual(asked[1], "write a function that sums the digits of a number\nExample: input 123 output 6")
+        # After an answer, or for a new request, nothing is carried over.
+        respond(self.session, "input 5 output 5")
+        self.assertEqual(asked[2], "input 5 output 5")
+
     def test_docs_and_chat_skip_the_transformer(self):
         # Loading PyTorch and the model takes seconds. Without a close function example it isn't needed.
         def load():

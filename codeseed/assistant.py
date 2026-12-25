@@ -126,6 +126,7 @@ class Session:
         self.sources = []  # references behind the last answer, for its footer and /sources
         self.pinned = []  # /web references for the next code request
         self._loading = threading.Lock()  # held while preload() builds the Transformer
+        self.unanswered = ""  # a request the model couldn't answer, which an example can complete
 
     def forget(self):
         """Drop the previous answer, file focus and API draft, so a follow-up can't use them."""
@@ -134,6 +135,7 @@ class Session:
         self.ocr_text = None
         self.pending_api = False
         self.program = None
+        self.unanswered = ""
 
     def decoder(self):
         if self.model is None:

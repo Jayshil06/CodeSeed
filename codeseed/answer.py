@@ -27,6 +27,8 @@ _DOCS_QUESTION = re.compile(
     r"\s*(?:explain|describe|what(?:'s| is| are| does| do)|how (?:does|do|to)|docs?\b|documentation|help (?:on|with))\b",
     re.I,
 )
+# An example the user gives after a request went unanswered, as the answer asked: "input [1, 2] output 3".
+_EXAMPLE = re.compile(r"->|=>|==|\b(?:input|output|returns?|expected|example|for instance|e\.g\.)\b", re.I)
 # A question about languages, such as "what is the difference between java and python", is not a request for code.
 _QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
 # The least coverage for a local example to enter the prompt. Tune it on development splits only.
@@ -112,6 +114,8 @@ def draft(session, prompt, lang="Python"):
     neural = session.neural()
     note, code = neural.propose(prompt, lang, refs) if refs else neural.propose(prompt, lang)
     session.sources = list(neural.cited) if refs else []
+    # The answer asks for an example input and output. The next message can add one to this request.
+    session.unanswered = prompt if code is None and not note.startswith(REFUSAL) else ""
     if code is None and not note.startswith(REFUSAL) and (found := tested(prompt, lang)):
         session.sources = [found]
         dataset = found.source.split()[0]
@@ -126,6 +130,9 @@ def draft(session, prompt, lang="Python"):
 def respond(session, prompt, lang=None):
     check_safety(prompt)
     session.sources = []
+    earlier, session.unanswered = session.unanswered, ""
+    if earlier and _EXAMPLE.search(prompt) and not wants_code(prompt):
+        prompt = f"{earlier}\nExample: {prompt.strip()}"
     lang = lang or (None if _QUESTION.match(prompt) else named(prompt)) or "Python"
     if lang != "Python":
         # The intent model and API templates are Python only.
