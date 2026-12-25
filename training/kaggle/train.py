@@ -19,7 +19,7 @@ from torch.nn import functional as F
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from codeseed.transformer import Transformer  # noqa: E402
+from codeseed.transformer import BOS, Transformer  # noqa: E402
 
 try:
     import torch_xla.core.xla_model as xm
@@ -39,9 +39,16 @@ class Windows:
         self.context = context
         if len(self.ids) <= context + 1:
             raise ValueError(f"{path.name} is smaller than one window.")
+        if self.mask is not None:
+            # A pair window starts at a [BOS], so no answer in it loses the start of its request.
+            starts = np.flatnonzero(self.ids == BOS)
+            self.starts = starts[starts < len(self.ids) - context - 1]
 
     def sample(self, rng, count):
-        starts = rng.integers(0, len(self.ids) - self.context - 1, count)
+        if self.mask is None:
+            starts = rng.integers(0, len(self.ids) - self.context - 1, count)
+        else:
+            starts = self.starts[rng.integers(0, len(self.starts), count)]
         x = np.stack([self.ids[s : s + self.context + 1] for s in starts]).astype(np.int64)
         if self.mask is None:
             m = np.ones((count, self.context), dtype=np.float32)
