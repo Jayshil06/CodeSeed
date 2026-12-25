@@ -18,7 +18,7 @@ Contributors work in their own forks and submit pull requests to `main`. The rep
 
 ## Make and test your change
 
-Follow the [environment setup](README.md#quick-start) and activate your virtual environment. Add or update tests for changed behavior. For a bug fix, include a test that reproduces the failure when practical.
+Follow the [environment setup](README.md#quick-start) and activate your virtual environment. [How the CLI is built](docs/architecture.md) shows where each part lives. Add or update tests for changed behavior. For a bug fix, include a test that reproduces the failure when practical.
 
 ```sh
 python -m pip install ".[test]"
