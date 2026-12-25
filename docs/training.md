@@ -102,7 +102,7 @@ CodeSeed 1.2 is CodeSeed 1.1 fine-tuned to use references, which are up to two e
    - up to two pack references with a coverage of 0.5 or more, picked as the CLI picks them;
    - two random pack references.
 
-   It checks the harness on the canonical solutions first. Generated code runs only after a static check, in a subprocess in an empty temporary folder, with a time limit and an audit hook that blocks writes, processes and the network. On Linux it also runs as `nobody`, with memory and process limits. Each benchmark and setting prints one JSON line in the Kaggle log. The line compares the setting with the same model without references and compares 1.2 with 1.1 without references, using McNemar's exact test. For the pack setting it also shows pass@1 by how similar the closest reference was to the canonical solution. The results are in `eval/1.1.json` and `eval/1.2.json`, with one line per task in the matching `.jsonl` file.
+   It checks the harness on the canonical solutions first. Generated code runs only after a static check, in a subprocess in an empty temporary folder, with a time limit and an audit hook that blocks writes, processes and the network. On Linux it also runs as `nobody`, with memory and process limits. Each benchmark and setting prints one JSON line in the Kaggle log. The line compares the setting with the same model without references and compares 1.2 with 1.1 without references, using McNemar's exact test. For the pack setting it also shows pass@1 by how similar the closest reference was to the canonical solution. The results are in `eval/tune2.json` and `eval/rag1.json`, named after `TUNE_NAME` and `RAG_NAME`, with one line per task in the matching `.jsonl` file. A model folder with a new name is measured again.
 
 ### Ship gate for CodeSeed 1.2
 
@@ -114,7 +114,7 @@ Turn references on by default with 1.2 only if all of these hold:
 - Its median latency with references is at most 1.6 times its latency without them.
 - The share of shown drafts that pass doesn't drop.
 
-The `gate` entry in `eval/1.2.json`, also the last line of the log, checks the first two. Measure the other three with the CLI on a laptop. If any check fails, ship the tool interface with 1.1 and keep answers without references. Tune the coverage threshold and other settings only on MBPP's validation and prompt splits, never on the test split. To ship 1.2, publish `rag1/transformer.pt` and `pack/references.db`, add `references.db` to `NAMES` and the new model to `MODELS` and `REFERENCE_MODELS` in `codeseed/assets.py`, and set `REVISION`.
+The `gate` entry in `eval/rag1.json`, also the last line of the log, checks the first two. Measure the other three with the CLI on a laptop. If any check fails, ship the tool interface with 1.1 and keep answers without references. Tune the coverage threshold and other settings only on MBPP's validation and prompt splits, never on the test split. To ship 1.2, publish `rag1/transformer.pt` and `pack/references.db`, add `references.db` to `NAMES` and the new model to `MODELS` and `REFERENCE_MODELS` in `codeseed/assets.py`, and set `REVISION`.
 
 ## Publish a new model
 

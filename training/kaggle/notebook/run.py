@@ -8,7 +8,8 @@ written last, is missing come from an interrupted run and are built again.
   3. pack.py builds pack/references.db, the decontaminated reference pack.
   4. rag_data.py and train.py --init fine-tune TUNE_NAME/transformer.pt into RAG_NAME/ on requests
      with references: the CodeSeed 1.2 candidate.
-  5. evaluate.py measures both models into eval/, with and without references.
+  5. evaluate.py measures both models into eval/TUNE_NAME.json and eval/RAG_NAME.json, with and
+     without references.
 """
 import glob, os, shutil, subprocess, sys, time
 START = time.time()
@@ -146,10 +147,11 @@ else:
         sys.exit(0)
     rag = f"{WORK}/{RAG_NAME}"
 
-# Stage 5: HumanEval and MBPP for 1.1 and 1.2, with and without references.
+# Stage 5: HumanEval and MBPP for 1.1 and 1.2, with and without references. Results take the model
+# folder's name, so a new TUNE_NAME or RAG_NAME is measured instead of reusing an older model's results.
 results = found("eval/*.json")
 results = carry(results, "eval") if results else f"{WORK}/eval"
-for name, folder, baseline in [("1.1", tuned, []), ("1.2", rag, ["--baseline", f"{results}/1.1.jsonl"])]:
+for name, folder, baseline in [(TUNE_NAME, tuned, []), (RAG_NAME, rag, ["--baseline", f"{results}/{TUNE_NAME}.jsonl"])]:
     if os.path.exists(f"{results}/{name}.json"):
         continue
     if left() < EVAL_HOURS:
