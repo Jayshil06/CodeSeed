@@ -51,6 +51,10 @@ _DEFENSIVE = re.compile(
 )
 
 
+# How a refusal starts, the CLI's own and the one the model learned from it.
+REFUSAL = ("I can’t help", "I can't help")
+
+
 def check_safety(prompt):
     """Decline clearly harmful requests. Allow defensive, ordinary and ambiguous ones."""
     # shortcut: a wording check that rephrasing can bypass, train refusals into any larger model

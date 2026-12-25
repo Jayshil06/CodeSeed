@@ -12,6 +12,7 @@ import torch
 from tokenizers import Tokenizer
 
 from .assets import asset
+from .safety import REFUSAL
 from .transformer import BOS, EOS, SEP, Transformer
 
 # Mean surprisal per generated token. Below DRAFT_NLL a Python draft is shown as unverified, and up to
@@ -20,7 +21,6 @@ from .transformer import BOS, EOS, SEP, Transformer
 # 0.20, 5 of 48; above 0.20, 3 of 98. So the score ranks drafts but does not prove them correct.
 DRAFT_NLL = 0.12
 UNSURE_NLL = 0.20
-REFUSAL = ("I can’t help", "I can't help")
 
 
 def draft_note(nll):

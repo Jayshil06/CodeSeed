@@ -3,6 +3,8 @@
 import ast
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from codeseed.answer import respond, wants_code
 from codeseed.assistant import Session
@@ -93,6 +95,36 @@ class RoutingTests(unittest.TestCase):
         prompt = "write something that will write the totals of each column of my report to a file"
         self.assertEqual(respond(self.session, prompt), ("draft", "def f():\n    return 1"))
         self.assertEqual(self.session.generator.calls, [(prompt, "Python")])
+
+    def test_a_tested_pack_solution_backs_up_an_unsure_model(self):
+        from codeseed import tools
+        from codeseed.tools import Reference
+
+        pack = Path(self.session.ws.root) / "references.db"
+        conn = tools.create_pack(pack)
+        url = "https://huggingface.co/datasets/nvidia/OpenCodeInstruct"
+        tools.add(conn, [
+            Reference("Check whether a number is prime", "def is_prime(n):\n    return n > 1 and all(n % d for d in range(2, n))",
+                      "Python", "OpenCodeInstruct 1a2b", "CC-BY-4.0", url),
+            Reference("Check whether a number is prime", "int is_prime(int n);", "Python", "someone/repo a.py", "MIT", url),
+        ])
+        conn.close()
+        prompt = "check whether a number is prime"
+        self.session.language = FakeLanguage("other")
+        self.session.generator.propose = lambda p, lang="Python": ("I could not verify a complete answer.", None)
+        with patch.object(tools, "pack_path", return_value=pack):
+            note, code = respond(self.session, prompt)
+            self.assertTrue(code.startswith("def is_prime(n):"), code)
+            self.assertIn("from OpenCodeInstruct", note)
+            self.assertEqual([r.source for r in self.session.sources], ["OpenCodeInstruct 1a2b"])
+            # A refusal stays a refusal, and other languages get no Python solution.
+            self.session.generator.propose = lambda p, lang="Python": ("I can’t help with that.", None)
+            self.assertEqual(respond(self.session, prompt), ("I can’t help with that.", None))
+            self.session.generator.propose = lambda p, lang="Python": ("No trusted draft.", None)
+            self.assertIsNone(respond(self.session, prompt + " in Rust")[1])
+        # Without a pack nothing changes.
+        self.session.generator.propose = lambda p, lang="Python": ("No trusted draft.", None)
+        self.assertEqual(respond(self.session, prompt), ("No trusted draft.", None))
 
     def test_docs_and_chat_skip_the_transformer(self):
         # Loading PyTorch and the model takes seconds. Without a close function example it isn't needed.

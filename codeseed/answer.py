@@ -7,6 +7,7 @@ from .features import words
 from .language import Language
 from .program import Program
 from .reference import match, reference
+from .safety import REFUSAL
 from .skills import check_safety, check_support, named, validate
 
 # A request for a function, class or script, one that names a function, or one with tests to pass is for code.
@@ -30,6 +31,11 @@ _DOCS_QUESTION = re.compile(
 _QUESTION = re.compile(r"\s*(?:what(?:'s| is| are)|why|compare)\b|.*\bdifference between\b", re.I)
 # The least coverage for a local example to enter the prompt. Tune it on development splits only.
 TAU = 0.5
+# The least coverage for a solution from the pack to be shown when the model has no answer it trusts.
+TAU_SHOW = 0.8  # shortcut: a first guess, until it is measured on MBPP's development splits
+# Pack sources whose answers passed tests: OpenCodeInstruct keeps rows that passed all their unit
+# tests, and self-oss-instruct kept answers that passed the tests generated with them.
+TESTED = ("OpenCodeInstruct ", "self-oss-instruct ")
 
 
 def resolve_api(session, prompt, result):
@@ -87,15 +93,34 @@ def references(session, prompt, lang):
     return sorted(pinned, key=lambda r: -tools.coverage(prompt, r)) + found
 
 
+def tested(prompt, lang):
+    """The pack's tested solution to the task most like the request, or None. Never downloads."""
+    from . import tools
+
+    if lang != "Python" or tools.pack_path() is None:
+        return None
+    found = [r for r in tools.examples(prompt, lang) if r.source.startswith(TESTED) and r.score >= TAU_SHOW]
+    return max(found, key=lambda r: r.score, default=None)
+
+
 def draft(session, prompt, lang="Python"):
-    """The Transformer's answer, from references when the selected model was trained to use them."""
+    """The Transformer's answer, from references when the selected model was trained to use them.
+
+    When the model has no answer it trusts, a tested solution to a similar task from the pack is shown.
+    """
     refs = references(session, prompt, lang)
     neural = session.neural()
-    if not refs:
-        return neural.propose(prompt, lang)
-    answer = neural.propose(prompt, lang, refs)
-    session.sources = list(neural.cited)
-    return answer
+    note, code = neural.propose(prompt, lang, refs) if refs else neural.propose(prompt, lang)
+    session.sources = list(neural.cited) if refs else []
+    if code is None and not note.startswith(REFUSAL) and (found := tested(prompt, lang)):
+        session.sources = [found]
+        dataset = found.source.split()[0]
+        return (
+            f"I couldn't write an answer I trust, so here is a solution to a similar task from {dataset},"
+            f" “{found.title}”, which passed its tests there. Check that it does what you asked.",
+            found.code,
+        )
+    return note, code
 
 
 def respond(session, prompt, lang=None):
