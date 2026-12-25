@@ -50,6 +50,9 @@ def check(url):
     host = parts.hostname
     if parts.scheme != "https" or not host:
         raise ValueError(f"I only fetch https addresses, not {url}.")
+    # urllib decodes %XX in a host before it connects, so the name checked here must have none.
+    if "%" in host:
+        raise ValueError("That isn't a valid web address.")
     if parts.username is not None:
         raise ValueError("Remove the user name and password from the address.")
     if STACK_EXCHANGE.search(host):

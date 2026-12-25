@@ -249,6 +249,17 @@ class WebTests(Fake):
                 net.fetch(f"https://{host}/a.py")
         self.assertEqual(self.opened, [])
 
+    def test_encoded_hosts_are_refused(self):
+        # urllib decodes %XX in a host before it connects, so this name would reach 127.0.0.1.
+        url = "https://%31%32%37.0.0.1/a.py"
+        self.addresses["%31%32%37.0.0.1"] = [PUBLIC]
+        self.page(url, "x = 1\n", "text/plain")
+        self.page("https://short.example/e", "", status=302, Location=url)
+        for start in (url, "https://short.example/e"):
+            with self.subTest(start=start), self.assertRaisesRegex(ValueError, "valid web address"):
+                net.fetch(start)
+        self.assertEqual(self.opened, ["https://short.example/e"])
+
     def test_redirects_are_checked_at_every_hop(self):
         self.addresses = {"internal.example": ["10.0.0.7"]}
         self.page("https://short.example/a", "", status=302, Location="https://internal.example/secret")
