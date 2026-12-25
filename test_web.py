@@ -294,6 +294,16 @@ class WebTests(Fake):
         self.assertLessEqual(len(ref.code.encode()), tools.MAX_CODE)
         self.assertTrue(ref.code.startswith("value_0 = 0\n") and ref.code.endswith("\n..."))
 
+    def test_spaces_and_accents_in_a_path_are_encoded(self):
+        # As a browser sends them. http.client refuses them raw.
+        encoded = "https://files.example/caf%C3%A9%20menu.py?q=%C3%A9"
+        self.page(encoded, "x = 1\n", "text/plain")
+        [ref] = net.fetch("https://files.example/café menu.py?q=é")
+        self.assertEqual((ref.title, ref.url), ("café menu.py", "https://files.example/café menu.py?q=é"))
+        # An address that is already encoded stays as it is.
+        self.assertEqual(net.fetch(encoded)[0].code, "x = 1")
+        self.assertEqual(self.opened, [encoded, encoded])
+
     def test_network_failures_are_friendly(self):
         url = "https://slow.example/a.py"
         for failure in (urllib.error.URLError(TimeoutError("timed out")), TimeoutError("timed out")):

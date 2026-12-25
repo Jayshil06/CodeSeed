@@ -11,13 +11,14 @@ import json
 import os
 import re
 import socket
+import string
 import time
 import urllib.error
 import urllib.request
 from dataclasses import asdict
 from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from . import __version__
 from .skills import language_of, named
@@ -84,7 +85,11 @@ def get(url, timeout=TIMEOUT, accept="*/*"):
     Every failure is a ValueError with a message for the user.
     """
     check(url)
-    host = urlsplit(url).hostname
+    parts = urlsplit(url)
+    host = parts.hostname
+    # A browser percent-encodes spaces and accented letters in a path, and http.client refuses them raw.
+    safe = string.punctuation
+    url = parts._replace(path=quote(parts.path, safe), query=quote(parts.query, safe)).geturl()
     deadline = time.monotonic() + timeout
     headers = {"User-Agent": AGENT, "Accept": accept, "Accept-Encoding": "identity"}
     try:
