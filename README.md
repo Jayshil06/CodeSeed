@@ -52,7 +52,7 @@ Type a request in plain English, or use a command.
 | `/fix maths.py divide` | Suggests a fix for one Python function |
 | `/save search.py` | Saves the last answer |
 | `/undo` | Reverses the last saved change |
-| `/model` | Shows the model in use. CodeSeed 1.1 is the default. `/model codeseed-1.2` switches to CodeSeed 1.2, an experimental model that writes from similar examples it finds in a reference pack (about 415 MB with the pack) |
+| `/model` | Shows the model in use. CodeSeed 1.1 is the default. `/model codeseed-1.2` switches to CodeSeed 1.2, an experimental model that writes from similar examples it finds in a reference pack (up to 415 MB with the pack). It refuses more harmless security-related requests than 1.1 |
 | `/help` | Lists every command |
 | `/quit` | Closes CodeSeed |
 

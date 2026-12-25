@@ -213,9 +213,21 @@ class Session:
     def choose_model(self, name):
         if name:
             self._wait()  # a preload must not finish with the old model's files
-            before = assets.selected
+            before, offline = assets.selected, assets.offline
             assets.choose(name.strip('"'))
             if assets.selected != before:
+                if not assets.ready():
+                    from types import SimpleNamespace
+
+                    from .cli import prepare_model
+
+                    # Ask before downloading this model's files, its reference pack included.
+                    assets.offline = ""
+                    stopped = prepare_model(SimpleNamespace(yes=False, prompt=[])) is not None
+                    if stopped or not assets.ready():
+                        assets.selected, assets.offline = before, offline
+                        say(f"Still using {assets.MODELS[before][0]}.", ui.ICON)
+                        return
                 # The next request loads the newly selected model's files.
                 self.model = self.generator = self.language = None
             say(f"Using {assets.MODELS[assets.selected][0]}.", "✓")

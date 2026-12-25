@@ -16,6 +16,14 @@ class DistributionTests(unittest.TestCase):
     def test_public_version(self):
         self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
 
+    def test_models_are_pinned_to_published_commits(self):
+        from codeseed import assets
+
+        for key, (_, _, revision) in assets.MODELS.items():
+            with self.subTest(model=key):
+                self.assertRegex(revision, r"^[0-9a-f]{40}$")
+                self.assertNotEqual(revision, "0" * 40, "set the Hugging Face commit before a release")
+
     def test_npm_launcher_installs_this_version(self):
         # The launcher installs codeseed=={its own version} from PyPI, so the two must match.
         package = json.loads((ROOT / "npm/package.json").read_text(encoding="utf8"))

@@ -315,12 +315,29 @@ class CLITests(unittest.TestCase):
     def test_codeseed_1_2_is_opt_in_with_its_pack(self):
         self.assertEqual(assets.selected, "codeseed-1.1")
         try:
-            self.assertIn("Using CodeSeed 1.2", self.send("/model codeseed-1.2"))
+            with patch.object(assets, "ready", return_value=True):
+                self.assertIn("Using CodeSeed 1.2", self.send("/model codeseed-1.2"))
             self.assertIn("references.db", assets.names())
             self.assertIn("codeseed-1.2", assets.REFERENCE_MODELS)
         finally:
             assets.choose("codeseed-1.1")
         self.assertNotIn("references.db", assets.names())
+
+    def test_switching_to_a_model_that_is_not_installed_asks_first(self):
+        err = StringIO()
+        with (
+            patch.object(assets, "ready", return_value=False),
+            patch.object(assets, "download") as download,
+            patch.object(assets, "offline", "earlier reason"),
+            patch("builtins.input", return_value="n"),
+            redirect_stderr(err),
+        ):
+            out = self.send("/model codeseed-1.2")
+            download.assert_not_called()
+            self.assertIn("Still using CodeSeed 1.1", out)
+            self.assertEqual((assets.selected, assets.offline), ("codeseed-1.1", "earlier reason"))
+        self.assertIn("It needs up to 415 MB", err.getvalue() + out)
+        self.assertIn("codeseed --model codeseed-1.2", out)
 
     def test_model_selection(self):
         self.assertIn("● codeseed-1.1", self.send("/model"))

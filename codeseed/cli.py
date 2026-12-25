@@ -12,12 +12,17 @@ from .ui import say
 from .workspace import Workspace, visible
 
 
+def command():
+    """The command that starts CodeSeed with the selected model."""
+    return "codeseed" if assets.selected == assets.DEFAULT else f"codeseed --model {assets.selected}"
+
+
 def consent(model, assume=False):
     """Ask before the one-time model download. Anything but yes declines."""
     if assume:
         return True
     size = assets.SIZES[assets.selected]
-    note = f"{model} isn't installed yet. It's about {size} and runs on your computer. Cloud plans are coming soon."
+    note = f"{model} isn't installed yet. It needs up to {size} and runs on your computer. Cloud plans are coming soon."
     if sys.stdout.isatty():
         say(note, ui.ICON)
     else:
@@ -27,7 +32,7 @@ def consent(model, assume=False):
     try:
         reply = input()
     except (EOFError, KeyboardInterrupt):
-        print("\nTo install it without being asked, run codeseed --yes.", file=sys.stderr)
+        print(f"\nTo install it without being asked, run {command()} --yes.", file=sys.stderr)
         return False
     return reply.strip().lower() in ("y", "yes")
 
@@ -61,11 +66,11 @@ def prepare_model(opts):
         return None
     model = assets.MODELS[assets.selected][0]
     if not consent(model, opts.yes):
-        say(f"{model} was not installed. Run codeseed again when you want to install it.", "•")
+        say(f"{model} was not installed. Run {command()} again when you want to install it.", "•")
         # File commands and /help still work. A request that needs the model says how to install it.
-        assets.offline = f"{model} isn't installed. Run codeseed again and answer y, or run codeseed --yes."
+        assets.offline = f"{model} isn't installed. Run {command()} again and answer y, or run {command()} --yes."
         return None
-    print(f"Downloading the model files, about {assets.SIZES[assets.selected]}. This happens once.", file=sys.stderr)
+    print(f"Downloading the model files, up to {assets.SIZES[assets.selected]}. This happens once.", file=sys.stderr)
     try:
         with ui.working("Downloading the model"):
             assets.download()
