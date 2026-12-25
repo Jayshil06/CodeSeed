@@ -396,6 +396,19 @@ class CLITests(unittest.TestCase):
                 main()
         self.assertTrue(err.getvalue().startswith("usage: codeseed "), err.getvalue())
 
+    def test_a_model_downloads_its_own_files(self):
+        fetched = []
+        with (
+            patch("huggingface_hub.hf_hub_download", side_effect=lambda repo, name, **kw: fetched.append(name) or name),
+            patch("huggingface_hub.try_to_load_from_cache", return_value=None),
+            patch.object(assets, "local", return_value=None),
+            patch.object(assets, "offline", ""),
+            patch.object(assets, "EXTRA", {"codeseed-1.1": ("references.db",)}),
+        ):
+            self.assertFalse(assets.ready())
+            assets.download()
+        self.assertEqual(fetched, [*assets.NAMES, "references.db"])
+
     def test_file_commands_work_without_the_model(self):
         (self.root / "a.py").write_text("x = 1\n")
         with (

@@ -25,6 +25,13 @@ NAMES = (
     "language.json",
     "references.jsonl",
 )
+# Files only some models publish, such as the reference pack of a model trained to use references.
+EXTRA = {}
+
+
+def names():
+    """The selected model's files."""
+    return NAMES + EXTRA.get(selected, ())
 
 
 def local(name):
@@ -36,7 +43,7 @@ def local(name):
 def label():
     """The selected model's name, marked when files in the package folder replace the published ones."""
     name = MODELS[selected][0]
-    return f"{name} (local files)" if any(map(local, NAMES)) else name
+    return f"{name} (local files)" if any(map(local, names())) else name
 
 
 def hub():
@@ -51,12 +58,12 @@ def hub():
 
 
 def ready():
-    if all(map(local, NAMES)):
+    if all(map(local, names())):
         return True
     cached = hub().try_to_load_from_cache
     _, repo, revision = MODELS[selected]
     return all(
-        local(name) or isinstance(cached(repo, name, revision=revision), str) for name in NAMES
+        local(name) or isinstance(cached(repo, name, revision=revision), str) for name in names()
     )
 
 
@@ -77,7 +84,7 @@ def asset(name):
 def download():
     global offline
     try:
-        for name in NAMES:
+        for name in names():
             asset(name)
     except ValueError as exc:
         offline = str(exc)
