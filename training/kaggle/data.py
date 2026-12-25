@@ -19,7 +19,6 @@ from collections import Counter
 from pathlib import Path
 
 import numpy as np
-import pyarrow.parquet as pq
 from huggingface_hub import HfFileSystem, hf_hub_download
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers, trainers
 
@@ -71,6 +70,8 @@ def clean(code):
 
 def code_files(args, report):
     """Yield (language, path, code) from github-code-clean until each language has its share."""
+    import pyarrow.parquet as pq  # only the Kaggle builders need it, so the unit tests import this without it
+
     fs = HfFileSystem()
     shards = sorted(fs.glob("datasets/codeparrot/github-code-clean/data/*.parquet"))
     random.Random(7).shuffle(shards)
@@ -107,8 +108,21 @@ def answer_code(response):
     return match[1].strip() if match else None
 
 
+def commit(r):
+    """A commitpackft record as (request, answer), or None to skip it."""
+    old, new = r["old_contents"], r["new_contents"]
+    if r["license"] not in LICENSES or old == new or len(old) + len(new) > 6000:
+        return None
+    subject, old, new = clean(r["subject"].strip()), clean(old), clean(new)
+    if None in (subject, old, new):
+        return None
+    return f"{subject}\nfile: {r['new_file']}\n{old}", new
+
+
 def instructions(args, report):
     """Yield (prompt, answer) pairs. Every source keeps its license and provenance."""
+    import pyarrow.parquet as pq
+
     rng = random.Random(11)
     pairs = []
     # CodeSeed's own exercises keep the existing CLI behavior.
@@ -155,16 +169,9 @@ def instructions(args, report):
         count = 0
         with open(path, encoding="utf8") as f:
             for line in f:
-                r = json.loads(line)
-                old, new = r["old_contents"], r["new_contents"]
-                if r["license"] not in LICENSES or old == new or len(old) + len(new) > 6000:
-                    continue
-                subject = clean(r["subject"].strip())
-                if clean(old) is None or clean(new) is None or subject is None:
-                    continue
-                prompt = f"{subject}\nfile: {r['new_file']}\n{clean(old)}"
-                pairs.append((prompt, clean(new)))
-                count += 1
+                if pair := commit(json.loads(line)):
+                    pairs.append(pair)
+                    count += 1
         report(source=f"commitpackft {lang}", pairs=count)
     # Teach the network the CLI's refusal, so raw mode declines on its own too.
     harmful = [
