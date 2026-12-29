@@ -39,6 +39,7 @@ class NotebookTests(unittest.TestCase):
                 mock.patch.dict(os.environ, CODESEED_SOURCE=root + "/src"),
                 mock.patch("subprocess.run", run),
                 mock.patch("shutil.which", return_value="nvidia-smi" if gpu else None),
+                mock.patch("huggingface_hub.hf_hub_download", return_value=root + "/hub/references.db"),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 try:
@@ -50,24 +51,25 @@ class NotebookTests(unittest.TestCase):
     def test_codeseed_1_2_is_fine_tuned_from_1_1_with_the_pack(self):
         commands = self.notebook(TUNED)
         names = [args[0].rsplit("/", 1)[-1] for args in commands]
-        self.assertEqual(names, ["pack.py", "prepare.py", "rag_data.py", "train.py"])
+        # The published pack is downloaded, so pack.py doesn't run.
+        self.assertEqual(names, ["prepare.py", "rag_data.py", "train.py"])
         train = commands[-1]
         self.assertEqual(train[train.index("--init") + 1], "/working/tune2/transformer.pt")
-        self.assertEqual(train[train.index("--pairs") + 1], "rag1")
+        self.assertEqual(train[train.index("--pairs") + 1], "rag2")
         # A session without a GPU builds the pack and the pairs, then stops before training.
-        self.assertEqual([args[0] for args in self.notebook(TUNED, gpu=False)], [args[0] for args in commands[:3]])
+        self.assertEqual([args[0] for args in self.notebook(TUNED, gpu=False)], [args[0] for args in commands[:2]])
 
     def test_each_model_folder_is_measured_once(self):
-        trained = TUNED + ["pack/sources.json", "rag1/transformer.pt", "eval/tune2.json", "eval/tune2.jsonl"]
-        # Results of an earlier fine-tune, rag0, don't count for rag1.
-        commands = self.notebook(trained + ["eval/rag0.json"])
+        trained = TUNED + ["pack/sources.json", "rag2/transformer.pt", "eval/tune2.json", "eval/tune2.jsonl"]
+        # Results of an earlier fine-tune, rag1, don't count for rag2.
+        commands = self.notebook(trained + ["eval/rag1.json"])
         self.assertEqual(len(commands), 1)
         evaluate = commands[0]
         self.assertTrue(evaluate[0].endswith("/kaggle/evaluate.py"))
-        self.assertEqual(evaluate[evaluate.index("--name") + 1], "rag1")
-        self.assertEqual(evaluate[evaluate.index("--model") + 1], "/working/rag1/transformer.pt")
+        self.assertEqual(evaluate[evaluate.index("--name") + 1], "rag2")
+        self.assertEqual(evaluate[evaluate.index("--model") + 1], "/working/rag2/transformer.pt")
         self.assertEqual(evaluate[evaluate.index("--baseline") + 1], "/working/eval/tune2.jsonl")
-        self.assertEqual(self.notebook(trained + ["eval/rag1.json"]), [])
+        self.assertEqual(self.notebook(trained + ["eval/rag2.json"]), [])
 
 
 if __name__ == "__main__":

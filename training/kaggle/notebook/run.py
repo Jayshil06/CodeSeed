@@ -20,7 +20,10 @@ EVAL_HOURS = 1  # the most one model's evaluation should take
 # A new name starts a fresh fine-tune from run/transformer.pt instead of resuming an earlier one.
 TUNE_NAME = "tune2"
 # A new name starts a fresh fine-tune with references from TUNE_NAME/transformer.pt.
-RAG_NAME = "rag1"
+RAG_NAME = "rag2"
+# rag2 trains and is measured with the pack the CLI downloads with CodeSeed 1.2, which is Python only.
+# None builds a pack with pack.py instead.
+PUBLISHED_PACK = ("jayshil06/CodeSeed-1", "a0105256963d7c6e6e25ff9a35aa41b533ac7abf")
 DATA = ["--tokens", "1.6e9", "--hours", "3"]
 COMMON = ["--batch", "8", "--accum", "16", "--steps", "100000", "--save-minutes", "40", "--eval-batches", "10"]
 TRAIN = COMMON + ["--warmup", "500", "--fit", "100", "--log-every", "50", "--eval-every", "1000"]
@@ -118,15 +121,20 @@ else:
         sys.exit(0)
     tuned = f"{WORK}/{TUNE_NAME}"
 
-# Stage 3: the reference pack, built once and carried forward like data/.
-pack = found("pack/sources.json")
-if pack:
-    pack = carry(pack, "pack")
+# Stage 3: the reference pack, built once and carried forward like data/, or the published one.
+if PUBLISHED_PACK:
+    from huggingface_hub import hf_hub_download
+
+    pack = hf_hub_download(PUBLISHED_PACK[0], "references.db", revision=PUBLISHED_PACK[1])
 else:
-    pack = f"{WORK}/pack"
-    shutil.rmtree(pack, ignore_errors=True)
-    script("kaggle/pack.py", "--out", pack)
-pack += "/references.db"
+    pack = found("pack/sources.json")
+    if pack:
+        pack = carry(pack, "pack")
+    else:
+        pack = f"{WORK}/pack"
+        shutil.rmtree(pack, ignore_errors=True)
+        script("kaggle/pack.py", "--out", pack)
+    pack += "/references.db"
 
 # Stage 4: CodeSeed 1.2, fine-tuned from CodeSeed 1.1, not from the pretrained run/.
 rag = found(f"{RAG_NAME}/transformer.pt")
@@ -138,7 +146,7 @@ else:
         if not os.path.exists("/tmp/code/data/legacy.jsonl"):
             script("prepare.py")
         script("kaggle/rag_data.py", "--data", data, "--pack", pack, "--name", RAG_NAME,
-               "--legacy", "/tmp/code/data/legacy.jsonl", "--exclude", TUNE_NAME)
+               "--legacy", "/tmp/code/data/legacy.jsonl", "--exclude", TUNE_NAME, "--minutes", "240")
     if not previous and left() < RAG_HOURS + 0.25:
         # --fit would squeeze the whole schedule into the time left, which makes a different model.
         print(f"{left():.2f} hours left, too few to start {RAG_NAME}. Run again to train it.", flush=True)

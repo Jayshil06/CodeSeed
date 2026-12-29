@@ -32,16 +32,18 @@ import tune_data  # noqa: E402
 from codeseed import tools  # noqa: E402
 
 # Shares of the mixed examples by the references they get.
-MIX = {"none": 0.25, "neighbors": 0.45, "neighbor and distractor": 0.15, "distractors": 0.15}
+# rag1 had a quarter without references and solved 4 fewer HumanEval tasks than 1.1 without them.
+MIX = {"none": 0.40, "neighbors": 0.35, "neighbor and distractor": 0.125, "distractors": 0.125}
 SAME_LANGUAGE = 0.9  # references in the request's language; the rest in another one
 INJECTED = 0.01  # mixed examples with a planted line in a distractor, which the answer ignores
 # OpenCodeInstruct rows by their place in data.py's reading order.
-OLDER = range(100_000, 105_000)  # in instruct.bin but not in the pack, which has the first 100,000
+OLDER = range(100_000, 130_000)  # 1.1's own pairs, replayed: in instruct.bin but not in the pack
 FRESH = range(300_000, 390_000)  # data.py put the first 300,000 into instruct.bin
 SELFOSS = 25_000  # half of self-oss-instruct, all of which is in the pack
 EXERCISES = 12_000
 COMMITS = 640  # commitpackft edits per language, without references: the old file fills the window
-REFUSALS_WITH_REFERENCES = 1_000
+REFUSALS_WITH_REFERENCES = 500
+REPEAT_REFUSALS = 2  # rag1 repeated them 3 times and refused 7 of 14 harmless security requests
 
 
 def norm(code):
@@ -252,7 +254,7 @@ def main():
     kept = data.write_pairs(tok, pairs, out, val, args.context + 1)
     # Refusals repeat in training, so the held-out ones are other prompts, as in tune_data.py.
     with_refs = [(text, x[1]) for (x, c), text in built if c[0] == "refusal"]
-    repeated = trained * 3 + with_refs
+    repeated = trained * REPEAT_REFUSALS + with_refs
     rng.shuffle(repeated)
     kept += data.write_pairs(tok, repeated, out, val, args.context + 1, every=0)
     data.write_pairs(tok, safe[::20], out, val, args.context + 1, every=1)
@@ -270,7 +272,7 @@ def main():
         top_coverage=histogram(t[0] for t in tops),
         top_line_similarity=histogram(t[1] for t in tops),
         languages=dict(Counter(x[2] for (x, c), _ in built)),
-        refusals=dict(trained=len(trained), repeat=3, with_references=len(with_refs), held_out=len(safe[::20])),
+        refusals=dict(trained=len(trained), repeat=REPEAT_REFUSALS, with_references=len(with_refs), held_out=len(safe[::20])),
     )
     # Written last: without it the token files are from an interrupted run.
     (args.data / f"{args.name}.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
