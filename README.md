@@ -8,7 +8,7 @@ A small coding assistant for your terminal. It writes short Python code, with ex
 
 ## Quick start
 
-You need [Python](https://www.python.org/downloads/) 3.10 or newer on Windows, Linux or a Mac with Apple silicon. PyTorch no longer makes builds for Intel Macs, and on Windows on Arm you need the x64 version of Python. Install CodeSeed with pip:
+You need [Python](https://www.python.org/downloads/) 3.10 or newer on Windows, Linux or a Mac with Apple silicon. Every release is install-tested on Windows and Linux; Macs aren't tested, so please report any problem you hit there. PyTorch no longer makes builds for Intel Macs, and on Windows on Arm you need the x64 version of Python. Install CodeSeed with pip:
 
 ```sh
 pip install codeseed
@@ -30,7 +30,7 @@ pip installs PyTorch along with CodeSeed, and npm installs it the first time you
 codeseed
 ```
 
-The first start asks before it downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) (about 245 MB). Answer `y` and CodeSeed works offline after that. Answer `n` and nothing is downloaded; file commands such as `/read` still work, and CodeSeed asks again the next time you start it. In scripts and CI, `codeseed --yes` downloads it without asking.
+The first start asks before it downloads the [model from Hugging Face](https://huggingface.co/jayshil06/CodeSeed-1) and its reference pack (up to 380 MB; CodeSeed 1.1 alone is about 245 MB). Answer `y` and CodeSeed works offline after that. Answer `n` and nothing is downloaded; file commands such as `/read` still work, and CodeSeed asks again the next time you start it. In scripts and CI, `codeseed --yes` downloads it without asking.
 
 **Windows says `codeseed` is not recognized?** pip put the command in a Python `Scripts` folder that is not on your PATH. Run `python -m codeseed` instead; it prints the folder to add to PATH. Or install with npm, which sets up the command for you, or with [pipx](https://pipx.pypa.io): `python -m pip install --user pipx`, `python -m pipx ensurepath`, open a new terminal, then `pipx install codeseed`.
 
@@ -90,7 +90,7 @@ Run `pip uninstall codeseed`, or `npm uninstall -g codeseed-cli` and then delete
 
 ## Good to know
 
-CodeSeed 1.1 is an experimental model for small coding tasks. Python answers are checked before you see them. In the other languages the model writes code in the right style, but its logic is often wrong. CodeSeed shows those drafts only when the model is very confident, which is rare; `/raw` shows every draft, unchecked. Keep requests short and check every answer before you use it. The [training guide](https://github.com/Jayshil06/CodeSeed/blob/main/docs/training.md) covers how the model works, its test scores and how to train it on your own examples.
+CodeSeed 1.2, the default, and CodeSeed 1.1 are small experimental models for short coding tasks. Python answers are checked before you see them, and an answer the model is unsure of comes with a warning. 1.2 can still pick the wrong task from a similar example, such as reversing the words of a string instead of its letters. In the other languages the model writes code in the right style, but its logic is often wrong. CodeSeed shows those drafts only when the model is very confident, which is rare; `/raw` shows every draft, unchecked. Keep requests short and check every answer before you use it. The [training guide](https://github.com/Jayshil06/CodeSeed/blob/main/docs/training.md) covers how the model works, its test scores and how to train it on your own examples.
 
 ## Contributing
 
