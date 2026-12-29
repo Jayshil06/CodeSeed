@@ -29,7 +29,8 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
         python: ["3.10", "3.13", "3.14"]
-        # GitHub runs few macOS jobs at a time on free accounts, and queued ones were cancelled unrun.
+        # This is the only macOS job. GitHub gives free accounts few macOS runners, and queued macOS jobs
+        # were cancelled unrun. The other jobs' macOS paths are the Linux ones, which run below.
         exclude:
           - os: macos-latest
             python: "3.10"
@@ -76,14 +77,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.13", "3.14"]
-        # GitHub runs few macOS jobs at a time on free accounts, and queued ones were cancelled unrun.
-        exclude:
-          - os: macos-latest
-            python: "3.10"
-          - os: macos-latest
-            python: "3.14"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/setup-python@v5
@@ -103,7 +98,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/setup-python@v5
@@ -126,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
