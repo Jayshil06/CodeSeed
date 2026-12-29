@@ -3,8 +3,10 @@ name: Install tests
 # Installs CodeSeed from nothing on fresh machines, from this source and from the published
 # PyPI and npm packages, then checks that it downloads the model, answers and refuses.
 on:
+  # Pushes to main only: a pull request from a branch runs these jobs already, and two runs of one
+  # commit compete for the few macOS runners a free account gets, so queued macOS jobs were cancelled.
   push:
-    branches: [main, codeseed-1]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

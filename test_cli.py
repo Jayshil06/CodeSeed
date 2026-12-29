@@ -19,13 +19,16 @@ from codeseed.skills import check_code, check_safety, named
 
 
 def research_off(test):
-    """Point CodeSeed's settings at a temporary folder with research off, so tests never ask or go online."""
+    """Point CodeSeed's settings at a temporary folder with research off, so tests never ask or go online.
+
+    The test also starts with the default model, and the model it chooses is put back afterwards.
+    """
     home = tempfile.TemporaryDirectory()
     test.addCleanup(home.cleanup)
     Path(home.name, "settings.json").write_text('{"research": false}', encoding="utf8")
-    env = patch.dict(os.environ, {"CODESEED_HOME": home.name})
-    env.start()
-    test.addCleanup(env.stop)
+    for p in (patch.dict(os.environ, {"CODESEED_HOME": home.name}), patch.object(assets, "selected", assets.DEFAULT)):
+        p.start()
+        test.addCleanup(p.stop)
 
 
 class CLITests(unittest.TestCase):
@@ -322,15 +325,12 @@ class CLITests(unittest.TestCase):
             with self.subTest(code=broken), self.assertRaisesRegex(ValueError, "Nothing was saved"):
                 check_code(broken, "C")
 
-    def test_codeseed_1_2_is_opt_in_with_its_pack(self):
-        self.assertEqual(assets.selected, "codeseed-1.1")
-        try:
-            with patch.object(assets, "ready", return_value=True):
-                self.assertIn("Using CodeSeed 1.2", self.send("/model codeseed-1.2"))
-            self.assertIn("references.db", assets.names())
-            self.assertIn("codeseed-1.2", assets.REFERENCE_MODELS)
-        finally:
-            assets.choose("codeseed-1.1")
+    def test_codeseed_1_2_is_the_default_and_only_it_uses_its_pack(self):
+        self.assertEqual((assets.DEFAULT, assets.selected), ("codeseed-1.2", "codeseed-1.2"))
+        self.assertEqual(assets.REFERENCE_MODELS, {"codeseed-1.2"})
+        self.assertIn("references.db", assets.names())
+        with patch.object(assets, "ready", return_value=True):
+            self.assertIn("Using CodeSeed 1.1", self.send("/model codeseed-1.1"))
         self.assertNotIn("references.db", assets.names())
 
     def test_switching_to_a_model_that_is_not_installed_asks_first(self):
