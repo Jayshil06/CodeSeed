@@ -210,9 +210,12 @@ class Neural:
 
         With references, a confident draft generated from them comes first, and self.cited holds the
         references in its prompt. Otherwise the request is answered without them, as below.
+        self.interpreted says whether the answer is a stored task's, shown in place of a draft.
         """
         from .references import describe
         from .skills import check_code, parse_python
+
+        self.interpreted = False
 
         if refs:
             self.cited = ()
@@ -249,6 +252,9 @@ class Neural:
                 "I could not connect that request to the Python tasks I know. Can you include an example input and the expected result?",
                 None,
             )
+        # A stored repair answers only a request about a bug, not "greet a person by name".
+        if not re.search(r"\b(?:fix|debug|repair|bugs?|errors?)\b", prompt, re.I):
+            hits = [h for h in hits if h[1]["kind"] not in ("fix", "repair")] or hits
         strength, first = hits[0]
         options = [(s, r) for s, r in hits if r["project"] == "CodeSeed" and s >= 0.28]
         if options:
@@ -289,6 +295,7 @@ class Neural:
                             + retry.text,
                             None,
                         )
+                    self.interpreted = True
                     return (
                         f"I interpreted your request as “{record['title']}”. Check the generated code against your input.",
                         retry.text,

@@ -136,17 +136,16 @@ def _cap(code):
     return head[: head.rfind("\n")] + "\n..." if "\n" in head else ""
 
 
-def clean(ref, user_supplied=False):
+def clean(ref):
     """Return a copy that is safe to show and to give the model, or None to drop the reference.
 
-    Every reference passes through here, local or fetched. user_supplied means the user typed its
-    address, the only case where an unknown license is allowed.
+    Every reference passes through here, local or fetched. One without a license from LICENSES is dropped.
     """
     title = " ".join(_visible(ref.title).split())
     code = _visible(ref.code)
     license = _visible(ref.license).strip()
     allowed = any(part.casefold() in LICENSES for part in license.split(" OR "))
-    if not (allowed or user_supplied and license.casefold() == "unknown"):
+    if not allowed:
         return None
     if SECRET.search(title + "\n" + code) or DANGER.search(title + "\n" + code):
         return None

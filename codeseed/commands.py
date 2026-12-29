@@ -16,8 +16,7 @@ Explore
   /read FILE [start end]      Show numbered lines
   /explain [FILE]             Summarize Python structure or the last result
   /docs NAME                  Search local Python documentation
-  /related PROMPT             Inspect related examples and project fixes
-  /web URL                    Fetch code examples from one https page
+  /research [on|off]          Search the official docs when the model is unsure
   /sources                    Show the sources behind the last answer
 
 Create and edit
@@ -26,12 +25,11 @@ Create and edit
   /save FILE                  Save the last answer in a new file
   /append FILE [PROMPT]       Append the last answer, or new code for PROMPT
   /replace FILE "old" "new"   Change one unique piece of text
-  /write FILE                 Type replacement text, then /end
   /undo                       Reverse the last write in this session
   /raw PROMPT                 Decode with the Transformer alone
 
 Session
-  /model [NAME]               Show or choose the model
+  /model [NAME]               Choose the model, such as /model 1.1
   /examples                   Show requests to try
   /help                       Show this help
   /quit                       Close the session
@@ -50,7 +48,6 @@ I show the diff and ask before writing. I never execute your project."""
 COMMANDS = dict(re.findall(r"^  (/\w+).*?  +(\S.*)$", HELP, re.M))
 EXAMPLES = """Try a request like one of these.
   /raw implement binary search
-  /related urllib3 retry after header
   build a student CRUD API with name, email and grade
   add phone and age
   sum the squares of unique even numbers
@@ -66,7 +63,7 @@ EXAMPLES = """Try a request like one of these.
   /replace notes.md "draft" "ready"
   /explain main.py"""
 # Commands whose FILE names an existing file, so the editor completes project file names after them.
-EXISTING_FILE_COMMANDS = ("/read", "/explain", "/fix", "/append", "/replace", "/write")
+EXISTING_FILE_COMMANDS = ("/read", "/explain", "/fix", "/append", "/replace")
 
 
 _CODE = "|".join(ext[1:] for exts in LANGUAGES.values() for ext in exts)

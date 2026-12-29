@@ -33,11 +33,12 @@ def fit(hints, width):
 
 
 class Suggest(Completer):
-    """Complete slash commands, then the project file they act on."""
+    """Complete slash commands, then the project file or the model they act on."""
 
-    def __init__(self, commands, files):
+    def __init__(self, commands, files, models=None):
         self.commands = commands
         self.files = files
+        self.models = models  # (key, name, note) for each model, when /model is offered
         self.listing = None
 
     def get_completions(self, document, event):
@@ -47,6 +48,11 @@ class Suggest(Completer):
             for item, note in self.commands.items():
                 if cmd.startswith("/") and item.startswith(cmd.lower()):
                     yield Completion(item, -len(cmd), display_meta=note)
+        elif cmd.lower() == "/model" and self.models:
+            # A dropdown of the models, as for commands. Each completes to its short name, such as 1.1.
+            for key, label, note in self.models():
+                if name.lower() in key or name.lower() in label.lower():
+                    yield Completion(key.removeprefix("codeseed-"), -len(name), display=label, display_meta=note)
         elif cmd.lower() in EXISTING_FILE_COMMANDS:
             if '"' in name[1:] or (" " in name and not name.startswith('"')):
                 return
@@ -60,8 +66,9 @@ class Suggest(Completer):
 
 
 class Editor:
-    def __init__(self, completer=None, **terminal):
+    def __init__(self, completer=None, status=None, **terminal):
         self.images = {}
+        self.status = status
         self.note = ""
         self.enable_images = True
         self.interrupted = 0.0
@@ -176,7 +183,9 @@ class Editor:
             return self.note
         if time.monotonic() - self.interrupted < 2:
             return "  Press Ctrl+C again to quit"
-        return fit(HINTS if self.enable_images else WRITING, get_app().output.get_size().columns)
+        hints = HINTS if self.enable_images else WRITING
+        # The model in use comes first, so a /model switch shows at once.
+        return fit((self.status(), *hints) if self.status else hints, get_app().output.get_size().columns)
 
     def read(self, label=PROMPT, images=True):
         self.enable_images = images

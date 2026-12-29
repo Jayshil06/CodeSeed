@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from codeseed import assets
 from codeseed.answer import respond, wants_code
 from codeseed.assistant import Session
 from codeseed.language import Result
@@ -48,6 +49,10 @@ class RoutingTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.session = Session(folder.name, lambda diff: False, interactive=False)
         self.session.generator = FakeNeural()
+        # Routing is the subject here, so the model answers without references.
+        selected = patch.object(assets, "selected", "codeseed-1.1")
+        selected.start()
+        self.addCleanup(selected.stop)
 
     def test_code_requests(self):
         for prompt in [

@@ -9,7 +9,7 @@ import threading
 from itertools import islice
 from pathlib import Path
 
-from . import answer, assets, ui
+from . import answer, assets, research, ui
 from .commands import ALIASES, COMMANDS, EXAMPLES, HELP, translate  # noqa: F401  tests import HELP and COMMANDS from here
 from .engine import Decoder
 from .ocr import SIGNATURES, extract, recognize
@@ -51,21 +51,6 @@ def joined(before, content):
     return prefix + content.rstrip() + "\n"
 
 
-def typed_text(editor=None):
-    say("Enter replacement text. Finish with /end on its own line, or /cancel to stop.")
-    lines = []
-    while True:
-        try:
-            s = editor.read("  │ ", images=False)[0] if editor else input()
-        except EOFError:
-            s = "/cancel"
-        if s == "/cancel":
-            raise ValueError("No changes made.")
-        if s == "/end":
-            return "\n".join(lines) + "\n"
-        lines.append(s)
-
-
 def license_text(name):
     return "license unknown, check before reuse" if name == "unknown" else name
 
@@ -91,7 +76,7 @@ def footer(refs, code):
 
 
 # Commands that name a file first. The others below take the rest of the line.
-FILE_COMMANDS = ("/new", "/read", "/fix", "/explain", "/append", "/save", "/write")
+FILE_COMMANDS = ("/new", "/read", "/fix", "/explain", "/append", "/save")
 
 
 class Session:
@@ -104,8 +89,7 @@ class Session:
         "/find": "search",
         "/undo": "undo",
         "/replace": "replace",
-        "/related": "related",
-        "/web": "web",
+        "/research": "set_research",
         "/sources": "show_sources",
     }
 
@@ -124,7 +108,7 @@ class Session:
         self.pending_api = False
         self.editor = None
         self.sources = []  # references behind the last answer, for its footer and /sources
-        self.pinned = []  # /web references for the next code request
+        self.unsure = None  # (request, language) of an answer research might improve
         self._loading = threading.Lock()  # held while preload() builds the Transformer
         self._import_error = None  # why the preload couldn't import PyTorch, if it couldn't
         self.unanswered = ""  # a request the model couldn't answer, which an example can complete
@@ -210,12 +194,35 @@ class Session:
         else:
             self.last_code = result.text
 
+    def model_options(self):
+        """(key, name, note) for each model, the current one marked, for the picker, the list and the dropdown."""
+        for key, (title, *_) in assets.MODELS.items():
+            state = "installed" if assets.ready(key) else f"{assets.SIZES[key]} download"
+            default = ", default" if key == assets.DEFAULT else ""
+            yield key, f"{'✔' if key == assets.selected else ' '} {title}", f"{assets.ABOUT[key]} ({state}{default})"
+
+    def model_lines(self):
+        options = list(self.model_options())
+        width = max(len(name) for _, name, _ in options)
+        for key, name, note in options:
+            yield key, f"{name:<{width}}  {note}"
+
     def choose_model(self, name):
+        if not name and self.editor:
+            # In a terminal, pick with the arrow keys and Enter, as other coding agents do.
+            from prompt_toolkit.shortcuts import choice
+
+            try:
+                name = choice("Choose a model. Enter selects, Ctrl+C keeps the current one.",
+                              options=list(self.model_lines()), default=assets.selected)
+            except (KeyboardInterrupt, EOFError):
+                say(f"Still using {assets.MODELS[assets.selected][0]}.", ui.ICON)
+                return
         if name:
             self._wait()  # a preload must not finish with the old model's files
             before, offline = assets.selected, assets.offline
             assets.choose(name.strip('"'))
-            if assets.selected != before:
+            if assets.selected != before or not assets.ready():
                 if not assets.ready():
                     from types import SimpleNamespace
 
@@ -223,7 +230,8 @@ class Session:
 
                     # Ask before downloading this model's files, its reference pack included.
                     assets.offline = ""
-                    stopped = prepare_model(SimpleNamespace(yes=False, prompt=[])) is not None
+                    again = f"Use /model {assets.selected.removeprefix('codeseed-')} again"
+                    stopped = prepare_model(SimpleNamespace(yes=False, prompt=[], again=again)) is not None
                     if stopped or not assets.ready():
                         assets.selected, assets.offline = before, offline
                         say(f"Still using {assets.MODELS[before][0]}.", ui.ICON)
@@ -232,11 +240,9 @@ class Session:
                 self.model = self.generator = self.language = None
             say(f"Using {assets.MODELS[assets.selected][0]}.", "✓")
             return
-        for key, (title, *_) in assets.MODELS.items():
-            width = max(map(len, assets.MODELS)) + 2
-            title = assets.label() if key == assets.selected else title
-            ui.paint(("leaf", f"{'●' if key == assets.selected else '○'} {key:<{width}}"), ("", title))
-        say("Choose one with /model NAME.")
+        for key, line in self.model_lines():
+            ui.paint(("leaf" if key == assets.selected else "", line))
+        say("Choose one with /model NAME, such as /model 1.1.")
 
     def examples(self, rest):
         say(EXAMPLES)
@@ -244,40 +250,37 @@ class Session:
     def docs(self, rest):
         say(reference(rest))
 
-    def related(self, rest):
-        from .tools import examples
+    def research_allowed(self):
+        """Whether research may run. The first time, an interactive session asks and keeps the answer."""
+        on = research.enabled()
+        if on is None and self.interactive:
+            say(
+                "I'm not confident in this answer. I can look for examples in the official Python, Rust "
+                "and Go docs. Only the docs are downloaded; your request stays on this computer.",
+                ui.ICON,
+            )
+            try:
+                on = input("Search the official docs when I'm unsure? I'll remember your answer. [y/N] ")
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return False
+            on = on.strip().lower() in ("y", "yes")
+            research.remember(on)
+            say("Change it any time with /research on or /research off.")
+        return bool(on)
 
-        if not rest:
-            raise ValueError("Type a description after /related.")
-        with ui.working("Searching examples"):
-            found = examples(rest, named(rest) or "Python", 3)
-        if not found:
-            say("I didn’t find related examples.")
-        show_references(found)
-
-    def web(self, rest):
-        from .net import fetch  # the network code loads only when the user asks for a page
-
-        if not rest:
-            raise ValueError("Use /web followed by an https address, such as https://docs.python.org/3/.")
-        with ui.working("Fetching the page"):
-            refs = fetch(rest.strip('"'))
-        self.forget()
-        self.sources, self.pinned = refs, list(refs)
-        self.last_code = "\n\n".join(ref.code for ref in refs)
-        if len(refs) == 1:
-            say(f"I found 1 code block at {refs[0].source}. It's an untrusted example, and I never run it.", ui.ICON)
-        else:
-            say(f"I found {len(refs)} code blocks at {refs[0].source}. They're untrusted examples, and I never run them.", ui.ICON)
-        show_references(refs)
-        if assets.selected in assets.REFERENCE_MODELS:
-            say("\nYour next code request will use them as examples.")
-        if self.interactive:
-            ui.paint(("dim", "\nUse /save FILE to save this code. Keep its source and license with it."))
+    def set_research(self, rest):
+        choice = rest.strip().lower()
+        if choice in ("on", "off"):
+            research.remember(choice == "on")
+        elif choice:
+            raise ValueError("Use /research on or /research off.")
+        state = {True: "on", False: "off", None: "not set yet. I'll ask the first time I'm unsure"}
+        say(f"Research in the official docs is {state[research.enabled()]}.")
 
     def show_sources(self, rest):
         if not self.sources:
-            say("The last answer didn't use any sources. Use /web URL to see code from a page.")
+            say("The last answer didn't use any sources.")
             return
         say("Sources behind the last answer (untrusted, never run)")
         show_references(self.sources)
@@ -368,8 +371,20 @@ class Session:
         if lang != (named(prompt) or "Python"):
             # The file name decides the language when the request names another or none.
             prompt += f" in {lang}"
+        self.unsure = None
         with ui.working("Growing an answer"):
             note, code = self.respond(prompt, lang)
+        if self.unsure and self.research_allowed():
+            with ui.working("Searching the official docs"):
+                docs = research.find(*self.unsure)
+            if docs:
+                before = note, code, self.sources
+                with ui.working("Growing an answer"):
+                    note, code = answer.draft(self, *self.unsure, docs)
+                if code is None and before[1] is not None:
+                    note, code, self.sources = before  # the docs didn't help, so the first answer stays
+            elif code is None:
+                note += " I also searched the official docs and found no example that fits."
         if code is None:
             say(note, ui.ICON)
             if name:
@@ -410,14 +425,12 @@ class Session:
                 with ui.working("Looking for a repair"):
                     note, text = repair(decode(before), arg, self.neural().propose)
                 say(note, ui.ICON)
-            elif cmd == "/write":
-                text = typed_text(self.editor)
             else:
                 content = self.ocr_text if self.ocr_text is not None else self.last_code
                 if not content:
                     raise ValueError("Generate code or attach an image with Alt+V before saving.")
                 if before is not None and cmd == "/save":
-                    raise ValueError("That file exists. Use /append, /fix or /write to edit it.")
+                    raise ValueError("That file exists. Use /append, /replace or /fix to edit it.")
                 text = joined(before, content)
             self.save(name, text, before)
 

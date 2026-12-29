@@ -140,9 +140,6 @@ class CleanTests(unittest.TestCase):
         for name in ["GPL-3.0", "CC-BY-SA-4.0", "unknown", "", "MIT AND GPL-3.0"]:
             with self.subTest(license=name):
                 self.assertIsNone(clean(ref(license=name)))
-        # Only an address the user typed may have an unknown license.
-        self.assertEqual(clean(ref(license="unknown"), user_supplied=True).license, "unknown")
-        self.assertIsNone(clean(ref(license="GPL-3.0"), user_supplied=True))
 
     def test_code_is_capped_at_whole_lines(self):
         code = "\n".join(f"x{i} = {i}  # {'pad ' * 5}end" for i in range(400))

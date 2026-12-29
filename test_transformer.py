@@ -16,6 +16,7 @@ from codeseed.assistant import Session
 from codeseed.neural import Completion, Neural
 from codeseed.references import describe
 from codeseed.transformer import EOS
+from test_cli import research_off
 
 ROOT = Path(__file__).resolve().parent
 
@@ -72,7 +73,7 @@ class GenerationRules(unittest.TestCase):
                 self.assertEqual((n.draft_nll, n.unsure_nll, n.ref_nll), THRESHOLDS["codeseed-1.2"])
                 # An explicit checkpoint, as the evaluation scripts load, keeps the defaults.
                 self.assertEqual(Neural("x.pt").draft_nll, THRESHOLDS["codeseed-1.1"][0])
-            self.assertEqual(Neural().draft_nll, THRESHOLDS["codeseed-1.1"][0])
+            self.assertEqual(Neural().draft_nll, THRESHOLDS[assets.DEFAULT][0])
         # 1.2 is surer of its wrong answers, so its bars are lower.
         self.assertLess(THRESHOLDS["codeseed-1.2"][0], THRESHOLDS["codeseed-1.1"][0])
 
@@ -92,6 +93,19 @@ class GenerationRules(unittest.TestCase):
                     if shown:
                         self.assertIn("wasn't sure", note)
 
+    def test_stored_repairs_answer_only_bug_requests(self):
+        neural = Neural.__new__(Neural)
+        neural.likelihoods = lambda prompt, answers: [0.1] * len(answers)
+        fix = (0.9, {"project": "CodeSeed", "kind": "fix", "title": "fix: person['name']", "answer": "person.get('name')"})
+        write = (0.3, {"project": "CodeSeed", "kind": "write", "title": "greet someone", "answer": "def greet(name):\n    return name"})
+        with (
+            patch.object(Neural, "generate", return_value=Completion("def broken(:", True, 0.5, 9)),
+            patch.object(Neural, "search", return_value=[fix, write]),
+        ):
+            note, answer = neural.propose("write a function that greets a person by name")
+        self.assertNotIn("person", note)
+        self.assertNotEqual(answer, "person.get('name')")
+
     def test_model_refusal_is_not_code(self):
         refusal = "I can’t help with code that harms people, steals data or breaks into systems."
         neural = Neural.__new__(Neural)
@@ -101,6 +115,9 @@ class GenerationRules(unittest.TestCase):
 
 
 class DecoderTests(unittest.TestCase):
+    def setUp(self):
+        research_off(self)
+
     def test_api_request_survives_related_python_task(self):
         with TemporaryDirectory() as root:
             s = Session(root, interactive=False)

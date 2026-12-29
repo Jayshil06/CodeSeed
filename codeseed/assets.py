@@ -12,12 +12,18 @@ MODELS = {
     "codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION),
     "codeseed-1.2": ("CodeSeed 1.2", "jayshil06/CodeSeed-1", REVISION_1_2),
 }
-DEFAULT = "codeseed-1.1"
+DEFAULT = "codeseed-1.2"
 # Models trained with references in the prompt. CodeSeed 1.1 was not, so it answers without them.
-# CodeSeed 1.2 was, but it didn't pass the gate for the default (docs/training.md), so it is opt-in.
+# CodeSeed 1.2 was. It is the default although it missed the gate in docs/training.md, because only it
+# can use what research finds in the official docs. /model codeseed-1.1 chooses the earlier model.
 REFERENCE_MODELS = {"codeseed-1.2"}
 # The download size of each model's files, for the question before the download.
 SIZES = {"codeseed-1.1": "245 MB", "codeseed-1.2": "380 MB"}
+# One line on each model for the /model picker.
+ABOUT = {
+    "codeseed-1.1": "Answers on its own",
+    "codeseed-1.2": "Uses examples from its pack and the docs",
+}
 selected = DEFAULT
 # Why the model files are unavailable, set after a failed or declined download. Later requests then
 # use only cached files instead of waiting on the network again, and show this reason.
@@ -35,9 +41,9 @@ NAMES = (
 EXTRA = {"codeseed-1.2": ("references.db",)}
 
 
-def names():
-    """The selected model's files."""
-    return NAMES + EXTRA.get(selected, ())
+def names(key=None):
+    """A model's files, by default the selected model's."""
+    return NAMES + EXTRA.get(key or selected, ())
 
 
 def local(name):
@@ -63,13 +69,15 @@ def hub():
     return huggingface_hub
 
 
-def ready():
-    if all(map(local, names())):
+def ready(key=None):
+    """Whether a model's files, by default the selected model's, are here without a download."""
+    key = key or selected
+    if all(map(local, names(key))):
         return True
     cached = hub().try_to_load_from_cache
-    _, repo, revision = MODELS[selected]
+    _, repo, revision = MODELS[key]
     return all(
-        local(name) or isinstance(cached(repo, name, revision=revision), str) for name in names()
+        local(name) or isinstance(cached(repo, name, revision=revision), str) for name in names(key)
     )
 
 
@@ -98,8 +106,9 @@ def download():
 
 
 def choose(key):
-    """Select a model by its name or display name. Returns its key."""
-    key = next((k for k, v in MODELS.items() if key.lower() in (k, v[0].lower())), None)
+    """Select a model by its name, display name or version, such as "codeseed-1.1", "CodeSeed 1.1" or "1.1"."""
+    wanted = "-".join(key.lower().split())
+    key = next((k for k, v in MODELS.items() if wanted in (k, k.removeprefix("codeseed-"), "-".join(v[0].lower().split()))), None)
     if key is None:
         raise ValueError("I don't have that model. Available: " + ", ".join(MODELS) + ".")
     global selected

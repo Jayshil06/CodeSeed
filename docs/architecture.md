@@ -14,7 +14,7 @@ CodeSeed is a flat Python package, like Aider and llm. It has 24 modules and abo
 | Model | `neural.py`, `transformer.py` | The CodeSeed Transformer: generation, its confidence and the checks a draft must pass before it is shown |
 | Helper models | `language.py`, `engine.py`, `features.py`, `program.py` | The small model that recognizes the type of request, the earlier decoder and the FastAPI program templates |
 | References | `tools.py` | Searches the reference pack (SQLite FTS5), cleans every reference before the model or the terminal sees it, builds the prompt and notices copied lines |
-| Network | `net.py` | `/web`, the only network use besides the one-time model download |
+| Research | `research.py`, `net.py` | When the model is unsure: the official docs' own indexes, matched locally, and the matching pages. The only network use besides the model download |
 | Lookups | `reference.py`, `references.py` | The Python docs and the CodeSeed 1.1 example index |
 | Code skills | `skills.py` | Language detection, code checks, explanations and repairs |
 | Terminal | `editor.py`, `ui.py`, `paste.py`, `ocr.py`, `workspace.py` | The line editor, output, pasted images, text from images and file access that stays inside the project |
@@ -41,9 +41,9 @@ Importing `codeseed.cli` loads no PyTorch and no network code, so the CLI starts
 | Commands | a `cmd_*` method each, its docstring is the help | click decorators | one `SlashCommand` object per file | an enum with descriptions | the help text plus a table of handlers, kept in step by a test |
 | Modes | chat, or one message | one prompt, or chat | terminal UI, or headless | terminal UI, or `exec` | chat, or `codeseed "request"` |
 | Model | many providers | plugins | Gemini | several providers | one local model, pinned to a Hugging Face commit |
-| Tool calls | text edit blocks; `/web` typed by you | JSON tool calls | tools the model calls, with a scheduler | tools the model calls, in a sandbox | the CLI decides: a search of the local reference pack, and `/web` typed by you |
+| Tool calls | text edit blocks | JSON tool calls | tools the model calls, with a scheduler | tools the model calls, in a sandbox | the CLI decides: a search of the local reference pack, and of the official docs when the model is unsure |
 | Approval | asks before edits | asks before tools | allow, deny or ask rules | approval policy | a diff and a yes for every write, and it never runs code |
-| Network | model API | model API | model API and web fetch | model API and web search | none, except the model download and `/web` |
+| Network | model API | model API | model API and web fetch | model API and web search | none, except the model download and docs research after a yes |
 | Distribution | PyPI and an installer | PyPI | npm | npm with compiled programs | PyPI, and an npm launcher that creates a virtual environment |
 
 The differences follow from the model. At 111 million parameters and a 1,024-token context, CodeSeed is too small to write reliable JSON tool calls or to run a long agent loop, so the program decides when to look something up, and the model does what it is good at: writing a short function and scoring how sure it is. Plugin systems, MCP, layered configuration and sandboxes for running code were left out on purpose: CodeSeed has one model, no settings file, and never runs the code it writes.

@@ -52,7 +52,7 @@ Type a request in plain English, or use a command.
 | `/fix maths.py divide` | Suggests a fix for one Python function |
 | `/save search.py` | Saves the last answer |
 | `/undo` | Reverses the last saved change |
-| `/model` | Shows the model in use. CodeSeed 1.1 is the default. `/model codeseed-1.2` switches to CodeSeed 1.2, an experimental model that writes from similar examples it finds in a reference pack (up to 380 MB with the pack). It refuses more harmless security-related requests than 1.1 |
+| `/model` | Shows the model in use. CodeSeed 1.2 is the default: it writes from similar examples it finds in a reference pack or in the official docs (up to 380 MB with the pack). It refuses more harmless security-related requests than 1.1. `/model codeseed-1.1` switches to the earlier model, which answers without examples |
 | `/help` | Lists every command |
 | `/quit` | Closes CodeSeed |
 
@@ -62,16 +62,16 @@ CodeSeed shows you each change and asks before saving. It never runs the code it
 
 ## Look things up (optional)
 
-CodeSeed answers with the model on your computer. It goes online only to download the model once, after asking, and when you type `/web`.
+CodeSeed answers with the model on your computer. When it isn't confident in an answer to a Python, Rust or Go request, it can look for examples in the official docs (docs.python.org, doc.rust-lang.org and pkg.go.dev) and try again with them. The first time, it asks; your answer is remembered.
 
 | Type this | What happens |
 | --- | --- |
-| `/web https://github.com/psf/requests/blob/main/src/requests/utils.py` | Fetches that one page and shows up to 4 code blocks from it, each with its source, license and link. `/save FILE` then saves them |
+| `/research on` or `/research off` | Turns the docs search on or off. `/research` shows the current setting |
 | `/sources` | Shows the sources behind the last answer again, with their code |
 
-- Nothing is sent unless you use `/web`. Then CodeSeed requests only the address you typed, plus the repository's license from GitHub's API for a GitHub file. It never sends your files or your requests.
-- Fetched code is untrusted. CodeSeed never runs it, leaves out code that holds secrets or dangerous commands, and shows its license. When the license is unknown, check the page's terms before you reuse the code.
-- `/web` reads public https pages only, up to 512 KB. Stack Overflow and the other Stack Exchange sites are CC BY-SA, so open those in your browser. Fetched pages are kept for 7 days in `.cache/codeseed/tools` in your home folder.
+- Your request never leaves your computer. CodeSeed downloads each site's own search index, matches your request locally, and then fetches only the matching docs pages. It never sends your files.
+- Only code under the license its site states is used: PSF for Python, MIT or Apache-2.0 for Rust, BSD-3-Clause for Go. Fetched code is untrusted: CodeSeed never runs it, leaves out code that holds secrets or dangerous commands, and shows its source and license under the answer.
+- Research works with CodeSeed 1.2, the model trained to read examples. Indexes and pages are kept for 7 days in `.cache/codeseed/tools` in your home folder, and the setting in `.codeseed/settings.json`.
 
 ## Common problems
 
@@ -84,7 +84,7 @@ CodeSeed answers with the model on your computer. It goes online only to downloa
 
 ## Uninstall
 
-Run `pip uninstall codeseed`, or `npm uninstall -g codeseed-cli` and then delete the `.codeseed` folder in your home folder. The model stays in the Hugging Face cache, in `.cache/huggingface/hub/models--jayshil06--CodeSeed-1` in your home folder. Delete that folder to remove it too. Pages fetched with `/web` are in `.cache/codeseed` in your home folder.
+Run `pip uninstall codeseed`, or `npm uninstall -g codeseed-cli` and then delete the `.codeseed` folder in your home folder. The model stays in the Hugging Face cache, in `.cache/huggingface/hub/models--jayshil06--CodeSeed-1` in your home folder. Delete that folder to remove it too. Docs pages from research are in `.cache/codeseed` in your home folder.
 
 ## Good to know
 

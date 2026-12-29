@@ -1,7 +1,8 @@
-"""Fetch code from one https page that the user names with /web.
+"""Fetch pages of the official docs that research reads when the model isn't confident.
 
-Besides the one-time model download, this is CodeSeed's only network use. The page is untrusted data:
-its code blocks are cleaned, shown with their source and license, and never run.
+Besides the model download, this is CodeSeed's only network use, and it runs only after the user
+agreed to research. A page is untrusted data: its code blocks are cleaned, shown with their source
+and license, and never run.
 """
 
 import hashlib
@@ -18,28 +19,19 @@ import urllib.error
 import urllib.request
 from dataclasses import asdict
 from html.parser import HTMLParser
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from . import __version__
-from .skills import language_of, named
 from .tools import Reference, clean
 
 TIMEOUT = 8  # seconds for the whole page
-LICENSE_TIMEOUT = 4
 MAX_PAGE = 512 * 1024
-MAX_FILE = 16 * 1024  # a plain text or source file is one block
-BLOCKS = 4
+BLOCKS = 64  # code blocks kept from one page, before research ranks them
 DAYS = 7  # how long a fetched page is kept
 AGENT = f"codeseed/{__version__} (+https://github.com/Jayshil06/CodeSeed)"
-BLOB = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/(?:blob|raw)/([^?#]+)")
-RAW = re.compile(r"https://raw\.githubusercontent\.com/([\w.-]+)/([\w.-]+)/[^/?#]+/([^?#]+)")
-# Stack Exchange posts are CC BY-SA, which CodeSeed doesn't reuse, and its terms bar collecting them for AI.
-STACK_EXCHANGE = re.compile(
-    r"(?:^|\.)(?:stackoverflow\.com|stackexchange\.com|superuser\.com|serverfault\.com|askubuntu\.com|"
-    r"mathoverflow\.net)$"
-)
-_licenses = {}
+# The license each docs site states for its code examples.
+LICENSES = {"doc.rust-lang.org": "MIT OR Apache-2.0", "pkg.go.dev": "BSD-3-Clause"}
 
 
 def check(url):
@@ -57,15 +49,11 @@ def check(url):
         raise ValueError("That isn't a valid web address.")
     if parts.username is not None:
         raise ValueError("Remove the user name and password from the address.")
-    if STACK_EXCHANGE.search(host.rstrip(".")):  # "stackoverflow.com." names the same site
-        raise ValueError(
-            "Stack Exchange content is CC BY-SA, so I don't fetch it. Open it in your browser instead."
-        )
     try:
         found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except (OSError, UnicodeError) as exc:
         raise ValueError(f"I couldn't find {host}. Check the address and your connection.") from exc
-    # shortcut: no IP pinning against DNS rebinding; pin the connection if /web ever runs untyped URLs
+    # shortcut: no IP pinning against DNS rebinding; research only builds addresses on fixed docs sites
     for *_, address in found:
         ip = ipaddress.ip_address(address[0])
         if not ip.is_global or ip.is_multicast or ip.is_reserved or getattr(ip, "is_site_local", False):
@@ -80,7 +68,7 @@ class _Redirects(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def get(url, timeout=TIMEOUT, accept="*/*"):
+def get(url, timeout=TIMEOUT, accept="*/*", limit=MAX_PAGE):
     """The text and content type of an https page, read within the time and size limits, and the
     address it redirected to, or None.
 
@@ -93,7 +81,7 @@ def get(url, timeout=TIMEOUT, accept="*/*"):
 
     def work():
         try:
-            result.append(_read(url, timeout, accept))
+            result.append(_read(url, timeout, accept, limit))
         except BaseException as exc:  # handed to the waiting thread below
             result.append(exc)
 
@@ -107,7 +95,7 @@ def get(url, timeout=TIMEOUT, accept="*/*"):
     return result[0]
 
 
-def _read(url, timeout, accept):
+def _read(url, timeout, accept, limit):
     parts = urlsplit(url)
     host = parts.hostname
     # A browser percent-encodes spaces and accented letters in a path, and http.client refuses them raw.
@@ -121,15 +109,13 @@ def _read(url, timeout, accept):
             urllib.request.Request(url, headers=headers), timeout=timeout
         ) as response:
             kind = response.headers.get_content_type()
-            if not (kind.startswith("text/") or kind == "application/json"):
+            if not (kind.startswith("text/") or kind in ("application/json", "application/javascript")):
                 raise ValueError(f"{host} sent {kind}, not text. I only read pages and text files.")
             body = bytearray()
-            while chunk := response.read1(MAX_PAGE + 1 - len(body)):
+            while chunk := response.read1(limit + 1 - len(body)):
                 body += chunk
-                if len(body) > MAX_PAGE:
-                    raise ValueError(
-                        f"That page is larger than {MAX_PAGE // 1024} KB. Link to one file or a shorter page."
-                    )
+                if len(body) > limit:
+                    raise ValueError(f"That page is larger than {limit // 1024} KB.")
                 if time.monotonic() > deadline:
                     raise TimeoutError
             charset = response.headers.get_content_charset() or "utf-8"
@@ -153,26 +139,12 @@ def site_license(url):
     """The license a site states for its code examples, or "unknown"."""
     parts = urlsplit(url)
     if parts.hostname != "docs.python.org":
-        return "unknown"
+        return LICENSES.get(parts.hostname, "unknown")
     # Python's docs examples are PSF-2.0, and also 0BSD from Python 3.8.6 on.
     version = parts.path.strip("/").split("/")[0]
     if version in ("3", "dev") or re.fullmatch(r"3\.(?:[89]|\d\d)", version):
         return "PSF-2.0 OR 0BSD"
     return "PSF-2.0"
-
-
-def github_license(owner, repo):
-    """The SPDX id GitHub reports for a repository, or "unknown". Found ids are kept for the session."""
-    key = f"{owner}/{repo}".lower()
-    if key not in _licenses:
-        try:
-            api = f"https://api.github.com/repos/{key}/license"
-            text, *_ = get(api, LICENSE_TIMEOUT, "application/vnd.github+json")
-            spdx = json.loads(text)["license"]["spdx_id"]
-        except (ValueError, KeyError, TypeError):
-            return "unknown"
-        _licenses[key] = spdx if spdx and spdx != "NOASSERTION" else "unknown"
-    return _licenses[key]
 
 
 class _Page(HTMLParser):
@@ -215,58 +187,35 @@ def cached(path):
     try:
         if time.time() - path.stat().st_mtime < DAYS * 86400:
             rows = json.loads(path.read_text(encoding="utf8"))
-            refs = [clean(Reference(**r), user_supplied=True) for r in rows]
+            refs = [clean(Reference(**r)) for r in rows]
             return [r for r in refs if r] or None
     except (OSError, ValueError, TypeError, AttributeError):
         pass  # missing or damaged, so the page is fetched again
     return None
 
 
-def fetch(url):
-    """Up to 4 cleaned code blocks from one https page, each with its source, license and link.
-
-    The user typing the address is the consent. A GitHub file page is read from its raw text.
-    """
-    url = url.strip()
+def fetch(url, language):
+    """The cleaned code blocks of one docs page whose license allows reuse, each with its source and link."""
     path = cache() / (hashlib.sha256(url.encode()).hexdigest() + ".json")
     if refs := cached(path):
         return refs
-    blob = BLOB.match(url)
-    target = f"https://raw.githubusercontent.com/{blob[1]}/{blob[2]}/{blob[3]}" if blob else url
-    text, kind, final = get(target)
+    text, kind, final = get(url)
     # After a redirect, the source, license and link are those of the page the code came from.
-    if final:
-        target = url = final
-    repo = RAW.match(target)
-    source = f"{repo[1]}/{repo[2]} {repo[3]}" if repo else urlsplit(url).hostname
-    license = github_license(repo[1], repo[2]) if repo else site_license(target)
-    name = PurePosixPath(urlsplit(target).path).name
-    if kind == "text/html":
-        page = _Page()
-        page.feed(text)
-        title = page.title
-        # Inline names and one-line commands are not examples. A block of digits is a line-number column.
-        blocks = [
-            b for b in page.blocks if len(b.strip().splitlines()) >= 3 and re.search(r"[^\W\d_]", b)
-        ]
-    else:
-        title, blocks = name, [text[:MAX_FILE]]
-    title = title.strip() or source
-    language = language_of(name) or named(title) or "Python"
-    refs = [clean(Reference(title, b, language, source, license, url), user_supplied=True) for b in blocks]
+    url = final or url
+    if kind != "text/html":
+        raise ValueError(f"{urlsplit(url).hostname} sent {kind}, not a docs page.")
+    page = _Page()
+    page.feed(text)
+    title = page.title.strip() or urlsplit(url).hostname
+    license = site_license(url)
+    # Inline names and one-line commands are not examples. A block of digits is a line-number column.
+    blocks = [b for b in page.blocks if len(b.strip().splitlines()) >= 3 and re.search(r"[^\W\d_]", b)]
+    refs = [clean(Reference(title, b, language, urlsplit(url).hostname, license, url)) for b in blocks]
     refs = [r for r in refs if r][:BLOCKS]
-    if not refs:
-        if not blocks:
-            raise ValueError("I didn't find a code block of 3 or more lines on that page.")
-        raise ValueError(
-            f"None of the code on that page passed my license and safety checks. Its license: {license}."
-        )
-    # A GitHub license that couldn't be looked up is not kept, so the next fetch asks again.
-    if license != "unknown" or not repo:
-        try:
-            # shortcut: the cache has no size cap; add one if users report it growing
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps([asdict(r) for r in refs]), encoding="utf8")
-        except OSError:
-            pass  # a cache that can't be written only means fetching again next time
+    try:
+        # shortcut: the cache has no size cap; add one if users report it growing
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps([asdict(r) for r in refs]), encoding="utf8")
+    except OSError:
+        pass  # a cache that can't be written only means fetching again next time
     return refs

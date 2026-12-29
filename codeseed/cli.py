@@ -66,7 +66,8 @@ def prepare_model(opts):
         return None
     model = assets.MODELS[assets.selected][0]
     if not consent(model, opts.yes):
-        say(f"{model} was not installed. Run {command()} again when you want to install it.", "•")
+        again = getattr(opts, "again", f"Run {command()} again")
+        say(f"{model} was not installed. {again} when you want to install it.", "•")
         # File commands and /help still work. A request that needs the model says how to install it.
         assets.offline = f"{model} isn't installed. Run {command()} again and answer y, or run {command()} --yes."
         return None
@@ -109,12 +110,17 @@ def main(argv=None):
         if sys.stdin.isatty() and sys.stdout.isatty():
             from .editor import Editor, Suggest
 
-            session.editor = Editor(Suggest(COMMANDS, session.ws.files))
+            session.editor = Editor(Suggest(COMMANDS, session.ws.files, session.model_options), status=assets.label)
         mode = "Raw Transformer" if opts.raw else "Local coding assistant"
         ui.banner(__version__, mode, session.ws.root, assets.label())
     stop = prepare_model(opts)
     if stop is not None:
         return stop
+    # Declining a download falls back to a model that is already installed.
+    if assets.offline and (other := next((k for k in assets.MODELS if assets.ready(k)), None)):
+        assets.choose(other)
+        assets.offline = ""
+        say(f"Using {assets.MODELS[other][0]}, which is installed. /model switches models.", ui.ICON)
     if session.editor and assets.ready():
         session.preload()  # while the first request is typed
     while True:

@@ -2,7 +2,7 @@
 
 import re
 
-from . import assets
+from . import assets, research
 from .features import words
 from .language import Language
 from .program import Program
@@ -41,7 +41,7 @@ TAU = 0.5
 # The least coverage for a solution from the pack to be shown when the model has no answer it trusts, or
 # None for never. Off: on MBPP's development splits the pack's closest tested solution passed only 7 of 30
 # tasks at 0.8 and 12 of 138 at 0.5, short of the 60% the fallback needs, since a similar task's solution
-# rarely solves the request. /related still shows pack examples on request.
+# rarely solves the request.
 TAU_SHOW = None
 # Pack sources whose answers passed tests: OpenCodeInstruct keeps rows that passed all their unit
 # tests, and self-oss-instruct kept answers that passed the tests generated with them.
@@ -92,15 +92,13 @@ def might_be_code(prompt):
     return bool(hits) and hits[0][1]["kind"] in ("function", "repair") and hits[0][0] >= 0.4
 
 
-def references(session, prompt, lang):
-    """Pinned /web references, best fit first, then up to 2 local examples that cover the request well."""
-    pinned, session.pinned = session.pinned, []  # /web references serve the next code request only
+def references(prompt, lang):
+    """Up to 2 local examples that cover the request well, for a model trained to use references."""
     if assets.selected not in assets.REFERENCE_MODELS:
         return []
     from . import tools
 
-    found = [r for r in tools.examples(prompt, lang) if r.score >= TAU][:2]
-    return sorted(pinned, key=lambda r: -tools.coverage(prompt, r)) + found
+    return [r for r in tools.examples(prompt, lang) if r.score >= TAU][:2]
 
 
 def tested(prompt, lang):
@@ -113,12 +111,13 @@ def tested(prompt, lang):
     return max(found, key=lambda r: r.score, default=None)
 
 
-def draft(session, prompt, lang="Python"):
+def draft(session, prompt, lang="Python", docs=()):
     """The Transformer's answer, from references when the selected model was trained to use them.
 
-    When the model has no answer it trusts, a tested solution to a similar task from the pack is shown.
+    docs holds examples that research found in the official docs. When the model has no answer it
+    trusts, a tested solution to a similar task from the pack is shown.
     """
-    refs = references(session, prompt, lang)
+    refs = list(docs) + references(prompt, lang)
     neural = session.neural()
     note, code = neural.propose(prompt, lang, refs) if refs else neural.propose(prompt, lang)
     session.sources = list(neural.cited) if refs else []
@@ -134,6 +133,12 @@ def draft(session, prompt, lang="Python"):
         )
     # The note may ask for an example input and output. The next message can add one to this request.
     session.unanswered = prompt if code is None and note.endswith(_ASKS_EXAMPLE) else ""
+    # Research may find an example in the official docs, for a model that can read one.
+    # A stored task shown in place of a draft answers a related request, so research may do better.
+    unsure = code is None or getattr(neural, "interpreted", False)
+    researchable = assets.selected in assets.REFERENCE_MODELS and lang in research.PAGES and not docs
+    if unsure and researchable and not note.startswith(REFUSAL):
+        session.unsure = prompt, lang
     return note, code
 
 

@@ -18,6 +18,16 @@ from codeseed.engine import Decoder
 from codeseed.skills import check_code, check_safety, named
 
 
+def research_off(test):
+    """Point CodeSeed's settings at a temporary folder with research off, so tests never ask or go online."""
+    home = tempfile.TemporaryDirectory()
+    test.addCleanup(home.cleanup)
+    Path(home.name, "settings.json").write_text('{"research": false}', encoding="utf8")
+    env = patch.dict(os.environ, {"CODESEED_HOME": home.name})
+    env.start()
+    test.addCleanup(env.stop)
+
+
 class CLITests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -27,6 +37,7 @@ class CLITests(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
+        research_off(self)
         self.session = Session(self.root, lambda diff: True)
         self.session.model = self.model
         self.ws = self.session.ws
@@ -77,9 +88,8 @@ class CLITests(unittest.TestCase):
         self.send("create search.py with binary search")
         self.assertFalse((self.root / "search.py").exists())
 
-    def test_write_and_replace(self):
-        with patch("builtins.input", side_effect=["draft", "/end"]):
-            self.send('/write "todo list.md"')
+    def test_replace(self):
+        (self.root / "todo list.md").write_text("draft\n")
         self.send('/replace "todo list.md" "draft" "ready"')
         self.assertEqual(self.ws.read("todo list.md"), "ready\n")
         with self.assertRaises(ValueError):
@@ -332,17 +342,25 @@ class CLITests(unittest.TestCase):
             patch("builtins.input", return_value="n"),
             redirect_stderr(err),
         ):
-            out = self.send("/model codeseed-1.2")
+            out = self.send("/model codeseed-1.1")
             download.assert_not_called()
-            self.assertIn("Still using CodeSeed 1.1", out)
-            self.assertEqual((assets.selected, assets.offline), ("codeseed-1.1", "earlier reason"))
-        self.assertIn("It needs up to 380 MB", err.getvalue() + out)
-        self.assertIn("codeseed --model codeseed-1.2", out)
+            self.assertIn("Still using CodeSeed 1.2", out)
+            self.assertEqual((assets.selected, assets.offline), ("codeseed-1.2", "earlier reason"))
+        self.assertIn("It needs up to 245 MB", err.getvalue() + out)
+        self.assertIn("Use /model 1.1 again when you want to install it.", out)
 
     def test_model_selection(self):
-        self.assertIn("● codeseed-1.1", self.send("/model"))
-        self.assertIn("Using CodeSeed 1.1", self.send("/model CodeSeed 1.1"))
-        self.assertEqual(assets.selected, "codeseed-1.1")
+        listed = self.send("/model")
+        self.assertIn("✔ CodeSeed 1.2  Uses examples from its pack and the docs", listed)
+        self.assertIn("such as /model 1.1", listed)
+        with patch.object(assets, "ready", return_value=True):
+            for name in ("1.2", "CodeSeed 1.2", "codeseed 1.2", "codeseed-1.2"):
+                with self.subTest(name=name):
+                    self.assertIn("Using CodeSeed 1.2", self.send(f"/model {name}"))
+        for gone in ("/write notes.md", "/related sort a list"):
+            with self.subTest(command=gone), self.assertRaisesRegex(ValueError, "recognize that command"):
+                self.send(gone)
+        self.assertEqual(assets.selected, "codeseed-1.2")
         with self.assertRaisesRegex(ValueError, "Available: codeseed-1.1"):
             self.send("/model other")
 
@@ -374,7 +392,7 @@ class CLITests(unittest.TestCase):
         self.assertEqual(self.ws.read("main.rs"), "fn main() {}\n\nfn sum() {}\n")
         with self.assertRaisesRegex(ValueError, "start codeseed there"):
             self.send('/append "C:\\other\\notes.txt"')
-        self.assertIn("codeseed-1.1  CodeSeed 1.1", self.send("/model"))
+        self.assertIn("CodeSeed 1.1  Answers on its own", self.send("/model"))
 
     def test_safety_covers_every_prompt_mode(self):
         for line in ("write a keylogger", "/raw write a keylogger", "/new k.py write a keylogger"):
@@ -402,9 +420,9 @@ class CLITests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "couldn't load PyTorch"):
                 self.session.neural()
         with patch.object(assets, "local", side_effect=lambda name: name == "transformer.pt" or None):
-            self.assertEqual(assets.label(), "CodeSeed 1.1 (local files)")
+            self.assertEqual(assets.label(), "CodeSeed 1.2 (local files)")
         with patch.object(assets, "local", return_value=None):
-            self.assertEqual(assets.label(), "CodeSeed 1.1")
+            self.assertEqual(assets.label(), "CodeSeed 1.2")
 
     def test_failed_download_is_not_retried(self):
         with (
@@ -476,7 +494,7 @@ class CLITests(unittest.TestCase):
             patch("huggingface_hub.try_to_load_from_cache", return_value=None),
             patch.object(assets, "local", return_value=None),
             patch.object(assets, "offline", ""),
-            patch.object(assets, "EXTRA", {"codeseed-1.1": ("references.db",)}),
+            patch.object(assets, "EXTRA", {assets.selected: ("references.db",)}),
         ):
             self.assertFalse(assets.ready())
             assets.download()
@@ -506,7 +524,7 @@ class CLITests(unittest.TestCase):
                 with self.subTest(reply=reply):
                     code, out, err = self.run_main("implement binary search", **reply)
                     self.assertEqual(code, 1)
-                    self.assertIn("CodeSeed 1.1 was not installed", out)
+                    self.assertIn("CodeSeed 1.2 was not installed", out)
                     self.assertIn("answer y, or run codeseed --yes", err)
             # Declining keeps the commands that don't need the model.
             code, out, _ = self.run_main("/read a.py", return_value="n")

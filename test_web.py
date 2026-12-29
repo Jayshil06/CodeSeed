@@ -1,4 +1,6 @@
-"""/web, /sources and references in answers. DNS and HTTPS are faked, and no model is loaded."""
+"""Research in the official docs, the page fetcher, /sources and references in answers.
+
+DNS and HTTPS are faked, and no model is loaded."""
 
 import email.message
 import io
@@ -13,6 +15,7 @@ import tempfile
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 import urllib.response
 from contextlib import redirect_stdout
@@ -20,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from codeseed import assets, net, references, tools
+from codeseed import assets, net, references, research, tools
 from codeseed.assistant import HELP, Session
 from codeseed.commands import COMMANDS
 from codeseed.neural import Completion, Neural
@@ -87,11 +90,9 @@ class Fake(unittest.TestCase):
         self.root = Path(folder.name)
         (self.root / "project").mkdir()
         self.pages, self.addresses, self.opened, self.resolved, self.headers = {}, {}, [], [], {}
-        net._licenses.clear()
-        self.addCleanup(net._licenses.clear)
         self.tripwire = Mock(side_effect=AssertionError("used the network"))
         for p in (
-            patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.root / "cache")}),
+            patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.root / "cache"), "CODESEED_HOME": str(self.root / "home")}),
             patch("socket.getaddrinfo", self.getaddrinfo),
             patch("socket.create_connection", self.tripwire),
             patch("socket.socket.connect", self.tripwire),
@@ -147,101 +148,55 @@ def neural_unsure():
 
 
 class WebTests(Fake):
-    def test_python_docs_examples_have_their_license(self):
+    def test_docs_examples_have_their_license(self):
         url = "https://docs.python.org/3/library/functools.html"
         self.page(url, "<title>functools</title><pre>@cache\ndef factorial(n):\n    return n * factorial(n - 1) if n else 1</pre>")
-        out = self.send(f"/web {url}")
-        self.assertIn("I found 1 code block at docs.python.org. It's an untrusted example", out)
-        self.assertEqual(self.session.sources[0].license, "PSF-2.0 OR 0BSD")
+        [ref] = net.fetch(url, "Python")
+        self.assertEqual((ref.license, ref.source, ref.title), ("PSF-2.0 OR 0BSD", "docs.python.org", "functools"))
         # Before Python 3.8.6 the examples were PSF-2.0 only.
         self.assertEqual(net.site_license("https://docs.python.org/2.7/library/functools.html"), "PSF-2.0")
         self.assertEqual(net.site_license("https://docs.python.org/3.7/library/functools.html"), "PSF-2.0")
         self.assertEqual(net.site_license("https://docs.python.org/3.12/library/functools.html"), "PSF-2.0 OR 0BSD")
+        self.assertEqual(net.site_license("https://doc.rust-lang.org/std/vec/struct.Vec.html"), "MIT OR Apache-2.0")
+        self.assertEqual(net.site_license("https://pkg.go.dev/strings"), "BSD-3-Clause")
         self.assertEqual(net.site_license("https://docs.example.com/3/a.html"), "unknown")
+        # Code without a license that allows reuse never reaches the model.
+        self.page("https://docs.example.com/a", "<pre>x = 1\ny = 2\nz = 3</pre>")
+        self.assertEqual(net.fetch("https://docs.example.com/a", "Python"), [])
 
     def test_code_blocks_from_a_page(self):
-        url = "https://docs.example.com/json"
+        url = "https://docs.python.org/3/library/json.html"
         self.page(url, PAGE)
-        out = self.send(f"/web {url}")
-        self.assertIn("I found 3 code blocks at docs.example.com. They're untrusted examples", out)
-        self.assertIn("\n[1] JSON & you\n", out)
-        self.assertIn("docs.example.com · license unknown, check before reuse · " + url, out)
-        refs = self.session.sources
+        refs = net.fetch(url, "Python")
+        self.assertEqual(len(refs), 3)
         self.assertEqual(refs[0].code, 'import json\n\nprint(json.dumps({"a": 1}))\nprint(json.loads(\'{"a": 1}\'))')
         self.assertEqual(refs[1].code.split("\n")[0], "def save(data, path):")
         self.assertIn("< |end|>", refs[1].code)
         self.assertEqual(refs[2].code, "x = 1\ny = 2\nz = 3")
         # Inline names, one-line commands, line numbers and the piped download are left out.
         for text in ("pip install", "curl", "\n1\n2\n3"):
-            self.assertNotIn(text, out)
-        self.assertEqual({(r.license, r.source, r.url, r.language) for r in refs}, {("unknown", "docs.example.com", url, "Python")})
-        self.assertEqual(self.session.pinned, refs)
+            self.assertNotIn(text, "\n".join(r.code for r in refs))
+        self.assertEqual({(r.license, r.source, r.url, r.language) for r in refs}, {("PSF-2.0 OR 0BSD", "docs.python.org", url, "Python")})
         headers = self.headers[url]
         self.assertTrue(headers["User-agent"].startswith("codeseed/"))
         self.assertEqual(headers["Accept-encoding"], "identity")
         self.assertNotIn("Cookie", headers)
-        # The blocks are the last answer, so /save works.
-        self.send("/save examples.py")
-        self.assertEqual(self.session.ws.read("examples.py"), "\n\n".join(r.code for r in refs) + "\n")
 
-    def test_at_most_four_blocks(self):
-        self.page("https://many.example/", "".join(f"<pre>a{i} = 1\nb = 2\nc = 3</pre>" for i in range(6)))
-        refs = net.fetch("https://many.example/")
-        self.assertEqual([r.code.split(" ")[0] for r in refs], ["a0", "a1", "a2", "a3"])
-        self.page("https://none.example/", "<p>No code here, only <code>len()</code>.</p>")
-        with self.assertRaisesRegex(ValueError, "didn't find a code block"):
-            net.fetch("https://none.example/")
-
-    def test_github_file_is_read_raw_with_its_license(self):
-        blob = "https://github.com/psf/requests/blob/main/src/requests/utils.py"
-        raw = "https://raw.githubusercontent.com/psf/requests/main/src/requests/utils.py"
-        api = "https://api.github.com/repos/psf/requests/license"
-        self.page(raw, "def to_native(s):\n    return s\n", "text/plain; charset=utf-8")
-        self.page(api, json.dumps({"license": {"spdx_id": "Apache-2.0"}}), "application/json; charset=utf-8")
-        [ref] = net.fetch(blob)
-        self.assertEqual(self.opened, [raw, api])
-        self.assertEqual(
-            (ref.title, ref.source, ref.license, ref.url, ref.language, ref.code),
-            ("utils.py", "psf/requests src/requests/utils.py", "Apache-2.0", blob, "Python", "def to_native(s):\n    return s"),
-        )
-        # The license is looked up once per repository.
-        other = "https://raw.githubusercontent.com/psf/requests/main/setup.sh"
-        self.page(other, "echo one\necho two\n", "text/plain")
-        [ref] = net.fetch(other)
-        self.assertEqual((ref.license, ref.language), ("Apache-2.0", "Shell"))
-        self.assertEqual(self.opened.count(api), 1)
-
-    def test_github_licenses_that_cannot_be_used(self):
-        raw = "https://raw.githubusercontent.com/someone/{}/main/a.py"
-        api = "https://api.github.com/repos/someone/{}/license"
-        for repo, answer in (("copyleft", "GPL-3.0"), ("unclear", "NOASSERTION")):
-            self.page(raw.format(repo), "x = 1\n", "text/plain")
-            self.page(api.format(repo), json.dumps({"license": {"spdx_id": answer}}), "application/json")
-        with self.assertRaisesRegex(ValueError, "license and safety checks. Its license: GPL-3.0"):
-            net.fetch(raw.format("copyleft"))
-        self.assertEqual(net.fetch(raw.format("unclear"))[0].license, "unknown")
-        # A lookup that fails shows the code as unknown, and the page isn't cached, so it is asked again.
-        self.page(raw.format("gone"), "x = 1\n", "text/plain")
-        self.page(api.format("gone"), "{}", "application/json", status=404)
-        self.assertEqual(net.fetch(raw.format("gone"))[0].license, "unknown")
-        net.fetch(raw.format("gone"))
-        self.assertEqual(self.opened.count(api.format("gone")), 2)
+    def test_every_block_is_kept_for_ranking(self):
+        many = "https://docs.python.org/3/many.html"
+        self.page(many, "".join(f"<pre>a{i} = 1\nb = 2\nc = 3</pre>" for i in range(6)))
+        self.assertEqual([r.code.split(" ")[0] for r in net.fetch(many, "Python")], [f"a{i}" for i in range(6)])
+        none = "https://docs.python.org/3/none.html"
+        self.page(none, "<p>No code here, only <code>len()</code>.</p>")
+        self.assertEqual(net.fetch(none, "Python"), [])
 
     def test_only_https(self):
         for url in ("http://example.com/a.py", "ftp://example.com/a.py", "file:///etc/passwd", "example.com/a.py"):
             with self.subTest(url=url), self.assertRaisesRegex(ValueError, "only fetch https"):
-                self.send(f"/web {url}")
-        for url, message in (
-            ("https://user:secret@example.com/a.py", "Remove the user name"),
-            ("https://stackoverflow.com/questions/1", "CC BY-SA"),
-            ("https://unix.stackexchange.com/q/2", "CC BY-SA"),
-            ("https://stackoverflow.com./questions/1", "CC BY-SA"),
-            ("https://[::1/", "valid web address"),
-        ):
+                net.get(url)
+        for url, message in (("https://user:secret@example.com/a.py", "Remove the user name"), ("https://[::1/", "valid web address")):
             with self.subTest(url=url), self.assertRaisesRegex(ValueError, message):
-                net.fetch(url)
-        with self.assertRaisesRegex(ValueError, "Use /web followed by an https address"):
-            self.send("/web")
+                net.get(url)
         self.assertEqual((self.opened, self.resolved), ([], []))
 
     def test_local_and_private_addresses_are_refused(self):
@@ -265,7 +220,7 @@ class WebTests(Fake):
             if host == "2130706433":
                 self.addresses[host] = ["127.0.0.1"]  # a decimal address resolves to loopback
             with self.subTest(host=host), self.assertRaisesRegex(ValueError, "local or private address"):
-                net.fetch(f"https://{host}/a.py")
+                net.get(f"https://{host}/a.py")
         self.assertEqual(self.opened, [])
 
     def test_encoded_hosts_are_refused(self):
@@ -276,46 +231,45 @@ class WebTests(Fake):
         self.page("https://short.example/e", "", status=302, Location=url)
         for start in (url, "https://short.example/e"):
             with self.subTest(start=start), self.assertRaisesRegex(ValueError, "valid web address"):
-                net.fetch(start)
+                net.get(start)
         self.assertEqual(self.opened, ["https://short.example/e"])
 
     def test_redirects_are_checked_at_every_hop(self):
         self.addresses = {"internal.example": ["10.0.0.7"]}
         self.page("https://short.example/a", "", status=302, Location="https://internal.example/secret")
         with self.assertRaisesRegex(ValueError, "internal.example, because it is a local or private address"):
-            net.fetch("https://short.example/a")
+            net.get("https://short.example/a")
         self.page("https://short.example/b", "", status=301, Location="http://short.example/b")
         with self.assertRaisesRegex(ValueError, "only fetch https addresses, not http://short.example/b"):
-            net.fetch("https://short.example/b")
+            net.get("https://short.example/b")
         self.assertNotIn("https://internal.example/secret", self.opened)
-        # A redirect to a public https page is followed.
-        self.page("https://short.example/c", "", status=302, Location="/c2")
-        self.page("https://short.example/c2", "x = 1\ny = 2\n", "text/plain")
-        [ref] = net.fetch("https://short.example/c")
-        self.assertEqual((ref.code, ref.url, ref.source), ("x = 1\ny = 2", "https://short.example/c2", "short.example"))
-        # The source and license are those of the page the code came from, not of the typed address.
-        self.page("https://short.example/gh", "", status=302, Location="https://raw.githubusercontent.com/psf/requests/main/src/a.py")
-        self.page("https://raw.githubusercontent.com/psf/requests/main/src/a.py", "x = 1\ny = 2\nz = 3\n", "text/plain")
-        self.page("https://api.github.com/repos/psf/requests/license", '{"license": {"spdx_id": "Apache-2.0"}}', "application/json")
-        [ref] = net.fetch("https://short.example/gh")
-        self.assertEqual((ref.source, ref.license), ("psf/requests src/a.py", "Apache-2.0"))
+        # A redirect to a public https page is followed, and the code keeps the address it came from.
+        self.page("https://docs.python.org/3/old.html", "", status=302, Location="/3/new.html")
+        self.page("https://docs.python.org/3/new.html", "<pre>x = 1\ny = 2\nz = 3</pre>")
+        [ref] = net.fetch("https://docs.python.org/3/old.html", "Python")
+        self.assertEqual((ref.code, ref.url), ("x = 1\ny = 2\nz = 3", "https://docs.python.org/3/new.html"))
         for n in range(1, 5):
             self.page(f"https://loop.example/{n}", "", status=302, Location=f"/{n + 1}")
         with self.assertRaisesRegex(ValueError, "redirects too often"):
-            net.fetch("https://loop.example/1")
+            net.get("https://loop.example/1")
         self.assertEqual([u for u in self.opened if "loop" in u], [f"https://loop.example/{n}" for n in range(1, 5)])
 
     def test_size_and_type_limits(self):
         self.page("https://big.example/a.txt", "x" * (net.MAX_PAGE + 1), "text/plain")
         with self.assertRaisesRegex(ValueError, "larger than 512 KB"):
-            net.fetch("https://big.example/a.txt")
+            net.get("https://big.example/a.txt")
+        # A search index may be larger than a page.
+        self.assertEqual(len(net.get("https://big.example/a.txt", limit=net.MAX_PAGE + 1)[0]), net.MAX_PAGE + 1)
         for kind in ("image/png", "application/octet-stream", "application/zip"):
             self.page("https://files.example/f", b"\x89PNG\r\n", kind)
             with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, f"sent {kind}, not text"):
-                net.fetch("https://files.example/f")
-        # A long source file is one block, cut at a whole line by the reference size cap.
-        self.page("https://files.example/long.py", "".join(f"value_{i} = {i}\n" for i in range(2000)), "text/plain")
-        [ref] = net.fetch("https://files.example/long.py")
+                net.get("https://files.example/f")
+        self.page("https://docs.python.org/3/a.txt", "x = 1\n", "text/plain")
+        with self.assertRaisesRegex(ValueError, "not a docs page"):
+            net.fetch("https://docs.python.org/3/a.txt", "Python")
+        # A long block is cut at a whole line by the reference size cap.
+        self.page("https://docs.python.org/3/long.html", "<pre>" + "".join(f"value_{i} = {i}\n" for i in range(2000)) + "</pre>")
+        [ref] = net.fetch("https://docs.python.org/3/long.html", "Python")
         self.assertLessEqual(len(ref.code.encode()), tools.MAX_CODE)
         self.assertTrue(ref.code.startswith("value_0 = 0\n") and ref.code.endswith("\n..."))
 
@@ -336,10 +290,9 @@ class WebTests(Fake):
         # As a browser sends them. http.client refuses them raw.
         encoded = "https://files.example/caf%C3%A9%20menu.py?q=%C3%A9"
         self.page(encoded, "x = 1\n", "text/plain")
-        [ref] = net.fetch("https://files.example/café menu.py?q=é")
-        self.assertEqual((ref.title, ref.url), ("café menu.py", "https://files.example/café menu.py?q=é"))
+        self.assertEqual(net.get("https://files.example/café menu.py?q=é")[0], "x = 1\n")
         # An address that is already encoded stays as it is.
-        self.assertEqual(net.fetch(encoded)[0].code, "x = 1")
+        self.assertEqual(net.get(encoded)[0], "x = 1\n")
         self.assertEqual(self.opened, [encoded, encoded])
 
     def test_network_failures_are_friendly(self):
@@ -347,7 +300,7 @@ class WebTests(Fake):
         for failure in (urllib.error.URLError(TimeoutError("timed out")), TimeoutError("timed out")):
             self.pages[url] = failure
             with self.subTest(failure=failure), self.assertRaisesRegex(ValueError, "slow.example didn't answer within 8 seconds"):
-                net.fetch(url)
+                net.get(url)
 
         class Stalls(io.BytesIO):
             def read1(self, n=-1):
@@ -355,55 +308,57 @@ class WebTests(Fake):
 
         self.page(url, Stalls(), "text/plain")
         with self.assertRaisesRegex(ValueError, "didn't answer within 8 seconds"):
-            net.fetch(url)
+            net.get(url)
         # The whole page has to arrive within 8 seconds, however the server spreads it out.
         self.page(url, "x = 1\n", "text/plain")
         clock = SimpleNamespace(monotonic=itertools.count(step=9).__next__, time=time.time)
         with patch.object(net, "time", clock), self.assertRaisesRegex(ValueError, "didn't answer within 8 seconds"):
-            net.fetch(url)
+            net.get(url)
         self.pages[url] = urllib.error.URLError(ConnectionRefusedError("refused"))
         with self.assertRaisesRegex(ValueError, "couldn't reach slow.example"):
-            net.fetch(url)
+            net.get(url)
         self.page(url, "missing", "text/html", status=404)
         with self.assertRaisesRegex(ValueError, "slow.example answered with error 404"):
-            net.fetch(url)
+            net.get(url)
         self.addresses["nowhere.example"] = socket.gaierror("no such host")
         with self.assertRaisesRegex(ValueError, "couldn't find nowhere.example"):
-            net.fetch("https://nowhere.example/")
+            net.get("https://nowhere.example/")
 
     def test_pages_are_cached_for_a_week(self):
-        url = "https://docs.example.com/json"
+        url = "https://docs.python.org/3/library/json.html"
         self.page(url, PAGE)
-        first = net.fetch(url)
+        first = net.fetch(url, "Python")
         [path] = (self.root / "cache" / "codeseed" / "tools").iterdir()
         stored = json.loads(path.read_text(encoding="utf8"))
         self.assertEqual([r["code"] for r in stored], [r.code for r in first])
         self.assertNotIn("<|", path.read_text(encoding="utf8"))
         self.pages.clear()  # any request now fails the test
-        self.assertEqual(net.fetch(url), first)
+        self.assertEqual(net.fetch(url, "Python"), first)
         self.assertEqual(self.opened, [url])
         old = time.time() - 8 * 86400
         os.utime(path, (old, old))
         self.page(url, PAGE)
-        self.assertEqual(net.fetch(url), first)
+        self.assertEqual(net.fetch(url, "Python"), first)
         self.assertEqual(self.opened, [url, url])
         path.write_text("not json", encoding="utf8")
-        net.fetch(url)
+        net.fetch(url, "Python")
         self.assertEqual(len(self.opened), 3)
 
     def test_sources_show_the_last_answer(self):
         self.assertIn("didn't use any sources", self.send("/sources"))
-        url = "https://docs.example.com/json"
-        self.page(url, PAGE)
-        self.send(f"/web {url}")
+        self.session.sources = [reference()]
         out = self.send("/sources")
         self.assertTrue(out.startswith("Sources behind the last answer (untrusted, never run)\n"))
-        self.assertIn("\n[3] JSON & you\n    docs.example.com · license unknown, check before reuse · " + url, out)
-        self.assertIn("def save(data, path):", out)
+        self.assertIn("\n[1] Check if a number is prime\n    CodeSeed exercise · MIT · https://github.com/Jayshil06/CodeSeed", out)
+        self.assertIn("def is_prime(n):", out)
         # A new answer that used no references replaces them.
         neural, generate = model(Completion("def add(a, b):\n    return a + b", True, 0.05, 9))
         self.session.generator = neural
-        with patch.object(Neural, "generate", generate), patch.object(Neural, "search", return_value=[]):
+        with (
+            patch.object(Neural, "generate", generate),
+            patch.object(Neural, "search", return_value=[]),
+            patch.object(tools, "examples", return_value=[]),
+        ):
             self.send("write a function that adds two numbers")
         self.assertIn("didn't use any sources", self.send("/sources"))
 
@@ -412,12 +367,18 @@ class WebTests(Fake):
 
         from codeseed.editor import Suggest
 
-        self.assertIn("  /web URL ", HELP)
+        self.assertIn("  /research [on|off] ", HELP)
+        self.assertNotIn("/web", HELP)
         suggest = Suggest(COMMANDS, Mock(side_effect=AssertionError("listed files")))
         self.assertEqual([c.text for c in suggest.get_completions(Document("/so"), None)], ["/sources"])
-        self.assertIn("/web", [c.text for c in suggest.get_completions(Document("/w"), None)])
-        # An address is not a project file, so nothing is completed after /web.
-        self.assertEqual(list(suggest.get_completions(Document("/web https://doc"), None)), [])
+        self.assertEqual([c.text for c in suggest.get_completions(Document("/rese"), None)], ["/research"])
+        # Typing "/model " offers the models with what each does, and completes to a short name.
+        models = Suggest(COMMANDS, Mock(), self.session.model_options)
+        found = list(models.get_completions(Document("/model "), None))
+        self.assertEqual([c.text for c in found], ["1.1", "1.2"])
+        self.assertIn("CodeSeed 1.2", found[1].display_text)
+        self.assertIn("Uses examples", found[1].display_meta_text)
+        self.assertEqual([c.text for c in models.get_completions(Document("/model 1.1"), None)], ["1.1"])
 
 
 class ReferenceTests(Fake):
@@ -461,23 +422,6 @@ class ReferenceTests(Fake):
         self.assertNotIn("Sort a list", out)
         self.assertIn("def is_prime(n):", self.send("/sources"))
 
-    def test_pinned_pages_serve_the_next_code_request(self):
-        url = "https://docs.example.com/json"
-        self.page(url, PAGE)
-        self.assertIn("Your next code request will use them as examples.", self.send(f"/web {url}"))
-        code = 'def save(data, path):\n    with open(path, "w") as f:\n        json.dump(data, f)'
-        neural, generate = model(Completion(code, True, 0.05, 30), Completion("def f():\n    return 1", True, 0.05, 9))
-        out, _ = self.ask("write a function that saves data to a json file", neural, generate, [reference(score=0.9)])
-        prompt = generate.call_args.args[0]
-        # The page's best match goes last, next to the request. Only two references fit.
-        self.assertTrue(prompt.endswith("Request: write a function that saves data to a json file"), prompt)
-        self.assertEqual(prompt.count("Reference: JSON & you\n"), 2)
-        self.assertNotIn("Check if a number is prime", prompt)
-        self.assertIn("  [1] docs.example.com · license unknown, check before reuse · " + url, out)
-        self.assertEqual(self.session.pinned, [])
-        self.ask("write a function that returns one", neural, generate)
-        self.assertEqual(generate.call_args.args, ("write a function that returns one",))
-
     def test_an_unsure_draft_from_references_comes_with_a_warning(self):
         neural, generate = model(Completion(PRIME, True, neural_unsure(), 40))
         out, _ = self.ask("write a function that checks if a number is prime", neural, generate, [reference()])
@@ -505,9 +449,6 @@ class ReferenceTests(Fake):
     def test_other_models_answer_without_references(self):
         neural, generate = model(Completion("def add(a, b):\n    return a + b", True, 0.05, 9))
         with patch.object(assets, "REFERENCE_MODELS", set()):
-            url = "https://docs.example.com/json"
-            self.page(url, PAGE)
-            self.assertNotIn("next code request", self.send(f"/web {url}"))
             self.session.generator = neural
             with (
                 patch.object(Neural, "generate", generate),
@@ -520,14 +461,125 @@ class ReferenceTests(Fake):
         self.assertNotIn("Sources", out)
         self.assertEqual(self.session.sources, [])
 
-    def test_related_uses_the_examples_tool(self):
-        out, examples = self.ask("/related check if a number is prime", None, Mock(), [reference()])
-        examples.assert_called_once_with("check if a number is prime", "Python", 3)
-        self.assertIn("[1] Check if a number is prime\n    CodeSeed exercise · MIT · https://github.com/Jayshil06/CodeSeed\n", out)
-        self.assertIn("def is_prime(n):", out)
-        self.assertIn("didn’t find related examples", self.ask("/related zzz", None, Mock())[0])
-        with self.assertRaisesRegex(ValueError, "Type a description"):
-            self.send("/related")
+
+PY_INDEX = "https://docs.python.org/3/searchindex.js"
+SORTING = "https://docs.python.org/3/howto/sorting.html"
+SORT_CODE = ">>> records = [('red', 5), ('blue', 1)]\n>>> sorted(records, key=lambda r: r[1])\n[('blue', 1), ('red', 5)]"
+
+
+class ResearchTests(Fake):
+    def setUp(self):
+        super().setUp()
+        index = {"docnames": ["howto/sorting", "c-api/list", "library/json"], "terms": {"sort": [0, 1], "kei": 0, "record": [0, 2]}, "titleterms": {"sort": [0, 1]}}
+        self.page(PY_INDEX, "Search.setIndex(" + json.dumps(index) + ")", "application/javascript")
+        self.page(SORTING, f"<title>Sorting Techniques</title><pre>{SORT_CODE}</pre><pre>x = 1\ny = 2\nz = 3</pre>")
+        self.page("https://docs.python.org/3/library/json.html", "<pre>import json\njson.dumps(1)\njson.loads('1')</pre>")
+        for p in (patch.object(assets, "REFERENCE_MODELS", {assets.selected}), patch.object(tools, "examples", return_value=[])):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_each_site_finds_its_best_example(self):
+        [ref] = research.find("sort a list of records by a key", "Python")
+        self.assertEqual((ref.code, ref.license, ref.url), (SORT_CODE, "PSF-2.0 OR 0BSD", SORTING))
+        # The index is matched here, so the request itself is never sent. The C API page is skipped.
+        self.assertNotIn("c-api", " ".join(self.opened))
+        self.assertTrue(all("sort" not in urllib.parse.urlsplit(u).query for u in self.opened))
+        self.page("https://doc.rust-lang.org/std/all.html", '<a href="collections/struct.HashMap.html">collections::HashMap</a><a href="vec/struct.Vec.html">vec::Vec</a>')
+        code = "use std::collections::HashMap;\nlet mut counts = HashMap::new();\nfor word in text.split_whitespace() { *counts.entry(word).or_insert(0) += 1; }"
+        self.page("https://doc.rust-lang.org/std/collections/struct.HashMap.html", f"<pre>{code}</pre>")
+        [ref] = research.find("count words with a hash map", "Rust")
+        self.assertEqual((ref.code, ref.license), (code, "MIT OR Apache-2.0"))
+        self.page("https://pkg.go.dev/std", '<a href="/strings@go1.27.5">strings</a><a href="/internal/strings@go1.27.5">x</a>')
+        example = "package main\nimport \"strings\"\nfunc main() { println(strings.ToUpper(\"go\")) }"
+        self.page("https://pkg.go.dev/strings", f"<pre class=\"Documentation-exampleCode\">{example}</pre><pre>Output:\nGO\nstrings upper</pre>")
+        [ref] = research.find("make strings upper case", "Go")
+        self.assertEqual((ref.code, ref.license), (example, "BSD-3-Clause"))
+        self.assertNotIn("https://pkg.go.dev/internal/strings", self.opened)
+        self.assertEqual(research.find("zzqx", "Python"), [])
+        self.assertEqual(research.find("sort", "PHP"), [])
+
+    def test_a_failed_download_finds_nothing(self):
+        self.pages[PY_INDEX] = urllib.error.URLError(ConnectionRefusedError("refused"))
+        self.assertEqual(research.find("sort a list of records by a key", "Python"), [])
+
+    def unsure_then(self, *completions, reply="y"):
+        """Answer a request the model is unsure of, in an interactive session, with the given reply to the question."""
+        self.session.interactive = True
+        neural, generate = model(Completion("def broken(:", True, 0.04, 9), *completions)
+        self.session.generator = neural
+        with (
+            patch.object(Neural, "generate", generate),
+            patch.object(Neural, "search", return_value=[]),
+            patch("builtins.input", return_value=reply) as asked,
+        ):
+            out = self.send("write a function that sorts a list of records by a key")
+        return out, generate, asked
+
+    def test_one_yes_researches_now_and_later(self):
+        out, generate, asked = self.unsure_then(Completion("def by_key(records):\n    return sorted(records, key=lambda r: r[1])", True, 0.04, 20))
+        asked.assert_called_once()
+        self.assertIn("your request stays on this computer", out)
+        self.assertTrue(json.loads(research.settings().read_text())["research"])
+        prompt = generate.call_args.args[0]
+        self.assertTrue(prompt.startswith("Reference: Sorting Techniques\n" + SORT_CODE), prompt)
+        self.assertIn("def by_key(records):", out)
+        self.assertIn("docs.python.org · PSF-2.0 OR 0BSD · " + SORTING, out)
+        # The answer is remembered, so the next unsure request searches without asking.
+        out, _, asked = self.unsure_then(Completion("def by_key(records):\n    return sorted(records)", True, 0.04, 9), reply=AssertionError)
+        asked.assert_not_called()
+        self.assertIn("def by_key(records):", out)
+
+    def test_no_stays_offline_and_is_remembered(self):
+        self.pages.clear()  # any request fails the test
+        out, generate, asked = self.unsure_then(reply="n")
+        self.assertEqual(generate.call_count, 1)
+        self.assertIs(research.enabled(), False)
+        self.assertEqual(self.opened, [])
+        self.unsure_then(reply=AssertionError)[2].assert_not_called()
+
+    def test_a_search_that_finds_nothing_says_so(self):
+        research.remember(True)
+        self.pages[PY_INDEX] = urllib.error.URLError(ConnectionRefusedError("refused"))
+        out, generate, _ = self.unsure_then()
+        self.assertIn("I also searched the official docs and found no example that fits.", out)
+        self.assertEqual(generate.call_count, 1)
+
+    def test_a_stand_in_answer_is_researched_and_kept_when_the_docs_dont_help(self):
+        research.remember(True)
+        calls = []
+
+        def propose(neural, prompt, lang="Python", refs=()):
+            calls.append(list(refs))
+            neural.interpreted, neural.cited = not refs, ()
+            if refs:
+                return "No trusted draft.", None
+            return "I interpreted your request as “sort”.", "def sort_it(xs):\n    return sorted(xs)"
+
+        self.session.generator = model()[0]
+        with patch.object(Neural, "propose", propose):
+            out = self.send("write a function that sorts a list of records by a key")
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][0].url, SORTING)  # the second try had the docs example
+        self.assertIn("def sort_it(xs):", out)
+        self.assertNotIn("Sources", out)
+        self.assertEqual(self.session.sources, [])
+
+    def test_research_command(self):
+        self.assertIn("not set yet", self.send("/research"))
+        self.assertIn("is on", self.send("/research on"))
+        self.assertIs(research.enabled(), True)
+        self.assertIn("is off", self.send("/research off"))
+        with self.assertRaisesRegex(ValueError, "Use /research on or /research off"):
+            self.send("/research maybe")
+        # A session without a terminal never asks, and research stays off until it is chosen.
+        research.settings().unlink()
+        self.pages.clear()
+        self.session.interactive = False
+        neural, generate = model(Completion("def broken(:", True, 0.04, 9))
+        self.session.generator = neural
+        with patch.object(Neural, "generate", generate), patch.object(Neural, "search", return_value=[]), patch("builtins.input", side_effect=AssertionError):
+            self.send("write a function that sorts a list of records by a key")
+        self.assertEqual(self.opened, [])
 
 
 class OfflineTests(unittest.TestCase):
@@ -549,13 +601,14 @@ class OfflineTests(unittest.TestCase):
             patch("socket.socket.connect", connect),
             patch("socket.getaddrinfo", connect),
             patch.object(references, "asset", return_value=rows),
+            patch.dict(os.environ, {"CODESEED_HOME": str(root / "home")}),
             patch.object(tools, "pack_path", return_value=None),
             patch.object(Neural, "generate", return_value=Completion(code, True, 0.05, 9)),
             patch.object(Neural, "search", return_value=[]),
             redirect_stdout(io.StringIO()) as out,
         ):
             session.generator = model()[0]
-            for line in ("/help", "/files", "/read a.py", "/sources", "/related add two numbers", "write a function that adds two numbers"):
+            for line in ("/help", "/files", "/read a.py", "/sources", "write a function that adds two numbers"):
                 session.route(line)
             # A model that uses references looks them up locally too.
             with patch.object(assets, "REFERENCE_MODELS", {assets.selected}):
