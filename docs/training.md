@@ -137,6 +137,21 @@ pass@1 on the test splits, with greedy decoding:
 
 1.2 learned to use references and to ignore unrelated ones. With the pack it solves 8 more MBPP tasks than 1.1, most of them with references that look little like the solution. On HumanEval it only ties 1.1, and without references it solves 4 fewer. None of these differences is significant by McNemar's test. Split by whether the pack found a reference, the loss without references sits only where references exist: on the 94 HumanEval tasks without one, 1.1 and 1.2 both solve 1. On the other 70, 1.1 solves 13, 1.2 solves 9 alone and 13 with the references. So with the pack, 1.2 is never behind 1.1 in total. The gate still fails, because HumanEval gains nothing. 1.2 was made the default anyway on 29 December 2026, because only it can use the examples that research finds in the official docs when the model is unsure. For the next run: build all the pairs, by raising `--minutes` or making the search faster, and replay more of 1.1's own pairs so the model keeps its skill without references.
 
+### The second run (rag2)
+
+The second run, on 29–30 December 2026, took 6 hours 4 minutes on 2 × T4. It built all 167,217 examples, gave 40% of them no references instead of 25%, replayed 30,000 of 1.1's own OpenCodeInstruct rows instead of 5,000, repeated refusals twice instead of three times, and trained and measured with the published Python-only pack. 1,123 steps; the final validation loss was 1.479 on held-out code and 0.272 on held-out pairs.
+
+| Model | References | HumanEval (164) | MBPP (257) |
+| --- | --- | --- | --- |
+| 1.1 | none | 14 | 18 |
+| 1.2 (rag1) | none | 10 | 18 |
+| 1.2 (rag1) | from the pack | 14 | 26 |
+| rag2 | none | 14 | 20 |
+| rag2 | from the pack | 14 | 31 |
+| rag2 | random | 11 | 20 |
+
+rag2 keeps 1.1's skill without references and, with the pack, solves 13 more MBPP tasks than 1.1 (McNemar p = 0.03) and 5 more than rag1. On HumanEval it still only ties. Random references cost it 3 HumanEval tasks, one more than the release rule set before the run allowed, so rag2 was not published automatically.
+
 ## Publish a new model
 
 Log in with `hf auth login`, then upload the files you changed.
