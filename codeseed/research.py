@@ -7,13 +7,12 @@ Only the index and the chosen pages are fetched, and only after the user agreed 
 import hashlib
 import json
 import math
-import os
 import re
 import time
 from collections import Counter
 from dataclasses import replace
-from pathlib import Path
 
+from . import settings
 from .tools import STOP, coverage, words
 
 INDEX_LIMIT = 8 * 1024 * 1024  # Python's search index is about 4 MB
@@ -27,29 +26,13 @@ SKIP = (
 )
 
 
-def settings():
-    """The settings file, next to the environment the npm launcher creates."""
-    return Path(os.environ.get("CODESEED_HOME") or Path.home() / ".codeseed") / "settings.json"
-
-
 def enabled():
-    """True or False once the user chose, None before."""
-    try:
-        value = json.loads(settings().read_text(encoding="utf8")).get("research")
-    except (OSError, ValueError, AttributeError):
-        return None
-    return value if isinstance(value, bool) else None
+    """True or False once the user chose, None while the setting is "ask"."""
+    return {"on": True, "off": False}.get(settings.get("research"))
 
 
 def remember(on):
-    path = settings()
-    try:
-        data = json.loads(path.read_text(encoding="utf8"))
-    except (OSError, ValueError):
-        data = {}
-    data = {**(data if isinstance(data, dict) else {}), "research": on}
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, indent=2), encoding="utf8")
+    settings.put("research", "on" if on else "off")
 
 
 def _terms(query):

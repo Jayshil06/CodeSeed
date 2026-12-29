@@ -23,7 +23,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from codeseed import assets, net, references, research, tools
+from codeseed import assets, net, references, research, settings, tools, update
 from codeseed.assistant import HELP, Session
 from codeseed.commands import COMMANDS
 from codeseed.neural import Completion, Neural
@@ -98,6 +98,7 @@ class Fake(unittest.TestCase):
             patch("socket.socket.connect", self.tripwire),
             patch("urllib.request.getproxies", return_value={}),
             patch.object(urllib.request.HTTPSHandler, "https_open", self.https_open),
+            patch.object(assets, "selected", assets.DEFAULT),
         ):
             p.start()
             self.addCleanup(p.stop)
@@ -367,11 +368,12 @@ class WebTests(Fake):
 
         from codeseed.editor import Suggest
 
-        self.assertIn("  /research [on|off] ", HELP)
+        self.assertIn("  /settings [NAME VALUE] ", HELP)
+        self.assertNotIn("/research", HELP)
         self.assertNotIn("/web", HELP)
         suggest = Suggest(COMMANDS, Mock(side_effect=AssertionError("listed files")))
         self.assertEqual([c.text for c in suggest.get_completions(Document("/so"), None)], ["/sources"])
-        self.assertEqual([c.text for c in suggest.get_completions(Document("/rese"), None)], ["/research"])
+        self.assertEqual([c.text for c in suggest.get_completions(Document("/set"), None)], ["/settings"])
         # Typing "/model " offers the models with what each does, and completes to a short name.
         models = Suggest(COMMANDS, Mock(), self.session.model_options)
         found = list(models.get_completions(Document("/model "), None))
@@ -519,7 +521,7 @@ class ResearchTests(Fake):
         out, generate, asked = self.unsure_then(Completion("def by_key(records):\n    return sorted(records, key=lambda r: r[1])", True, 0.04, 20))
         asked.assert_called_once()
         self.assertIn("your request stays on this computer", out)
-        self.assertTrue(json.loads(research.settings().read_text())["research"])
+        self.assertEqual(json.loads(settings.path().read_text())["research"], "on")
         prompt = generate.call_args.args[0]
         self.assertTrue(prompt.startswith("Reference: Sorting Techniques\n" + SORT_CODE), prompt)
         self.assertIn("def by_key(records):", out)
@@ -564,15 +566,29 @@ class ResearchTests(Fake):
         self.assertNotIn("Sources", out)
         self.assertEqual(self.session.sources, [])
 
-    def test_research_command(self):
-        self.assertIn("not set yet", self.send("/research"))
-        self.assertIn("is on", self.send("/research on"))
+    def test_settings_command(self):
+        listed = self.send("/settings")
+        for line in ("research  ask", "updates   on", "model     CodeSeed 1.2", "such as /settings research off"):
+            self.assertIn(line, listed)
+        self.assertIn("Research is now on", self.send("/settings research on"))
         self.assertIs(research.enabled(), True)
-        self.assertIn("is off", self.send("/research off"))
-        with self.assertRaisesRegex(ValueError, "Use /research on or /research off"):
-            self.send("/research maybe")
+        self.assertIn("Research is now off", self.send("/settings research off"))
+        self.assertIn("Updates is now off", self.send("/settings updates off"))
+        self.assertEqual(settings.get("updates"), "off")
+        with self.assertRaisesRegex(ValueError, "Use /settings research followed by ask, on or off"):
+            self.send("/settings research maybe")
+        with self.assertRaisesRegex(ValueError, "Settings: model, research, updates"):
+            self.send("/settings colour blue")
+        # The model setting switches now and is kept for new sessions, as /model does.
+        with patch.object(assets, "ready", return_value=True), patch.object(assets, "selected", assets.selected):
+            self.assertIn("Using CodeSeed 1.1", self.send("/settings model 1.1"))
+            self.assertEqual(settings.load()["model"], "codeseed-1.1")
+            self.assertIn("model     CodeSeed 1.1", self.send("/settings"))
+        # A damaged file holds no settings, and a value that isn't a choice counts as unset.
+        settings.path().write_text('{"research": "sometimes"}')
+        self.assertEqual(settings.get("research"), "ask")
         # A session without a terminal never asks, and research stays off until it is chosen.
-        research.settings().unlink()
+        settings.path().unlink()
         self.pages.clear()
         self.session.interactive = False
         neural, generate = model(Completion("def broken(:", True, 0.04, 9))
@@ -580,6 +596,60 @@ class ResearchTests(Fake):
         with patch.object(Neural, "generate", generate), patch.object(Neural, "search", return_value=[]), patch("builtins.input", side_effect=AssertionError):
             self.send("write a function that sorts a list of records by a key")
         self.assertEqual(self.opened, [])
+
+
+class UpdateTests(Fake):
+    def setUp(self):
+        super().setUp()
+        self.state = self.root / "home" / "update.json"
+        self.state.parent.mkdir(parents=True, exist_ok=True)
+
+    def keep(self, latest, hours_ago=1):
+        self.state.write_text(json.dumps({"checked": time.time() - hours_ago * 3600, "latest": latest}))
+
+    def test_a_newer_release_is_announced_from_the_last_check(self):
+        self.keep("1.4.0")
+        with patch("threading.Thread") as thread:
+            note = update.notice("1.3.0")
+        thread.assert_not_called()  # checked an hour ago, so no new check
+        self.assertEqual(note, "CodeSeed 1.4.0 is available (you have 1.3.0). Update: python -m pip install --upgrade codeseed")
+        for latest in ("1.3.0", "1.2.9", "1.5.0rc1", None):
+            self.keep(latest)
+            with self.subTest(latest=latest):
+                self.assertIsNone(update.notice("1.3.0"))
+
+    def test_a_day_old_check_runs_again_in_the_background(self):
+        self.keep("1.3.0", hours_ago=25)
+        self.page(update.URL, json.dumps({"info": {"version": "1.4.0"}}), "application/json")
+        with patch("threading.Thread") as thread:
+            self.assertIsNone(update.notice("1.3.0"))
+        thread.assert_called_once()
+        thread.call_args.kwargs["target"]()  # the background check, run here
+        self.assertEqual(json.loads(self.state.read_text())["latest"], "1.4.0")
+        self.assertIn("1.4.0 is available", update.notice("1.3.0"))
+        # A failed check keeps the last answer and waits a day.
+        self.pages[update.URL] = urllib.error.URLError(ConnectionRefusedError("refused"))
+        update.check()
+        self.assertEqual(json.loads(self.state.read_text())["latest"], "1.4.0")
+
+    def test_checks_can_be_turned_off(self):
+        self.keep("1.4.0", hours_ago=25)
+        settings.put("updates", "off")
+        with patch("threading.Thread") as thread:
+            self.assertIsNone(update.notice("1.3.0"))
+        thread.assert_not_called()
+        settings.put("updates", "on")
+        with patch.dict(os.environ, {"CODESEED_NO_UPDATE_CHECK": "1"}), patch("threading.Thread") as thread:
+            self.assertIsNone(update.notice("1.3.0"))
+        thread.assert_not_called()
+
+    def test_the_update_command_fits_the_installation(self):
+        venv = self.root / "home" / "venv"
+        venv.mkdir()
+        with patch.object(sys, "prefix", str(venv)):
+            self.assertEqual(update.how(), "npm install -g codeseed-cli@latest")
+        with patch.object(sys, "prefix", str(self.root / "pipx" / "venvs" / "codeseed")):
+            self.assertEqual(update.how(), "pipx upgrade codeseed")
 
 
 class OfflineTests(unittest.TestCase):

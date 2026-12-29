@@ -16,7 +16,6 @@ Explore
   /read FILE [start end]      Show numbered lines
   /explain [FILE]             Summarize Python structure or the last result
   /docs NAME                  Search local Python documentation
-  /research [on|off]          Search the official docs when the model is unsure
   /sources                    Show the sources behind the last answer
 
 Create and edit
@@ -30,6 +29,7 @@ Create and edit
 
 Session
   /model [NAME]               Choose the model, such as /model 1.1
+  /settings [NAME VALUE]      Change the model, research and update checks
   /examples                   Show requests to try
   /help                       Show this help
   /quit                       Close the session

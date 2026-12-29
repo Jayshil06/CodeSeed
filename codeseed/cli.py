@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, assets, ui
+from . import __version__, assets, settings, ui, update
 from .assistant import Session
 from .commands import COMMANDS
 from .ocr import extract
@@ -46,7 +46,7 @@ def build_parser():
     )
     parser.add_argument("--root", type=Path, help="project folder (default: current directory)")
     parser.add_argument(
-        "--model", choices=list(assets.MODELS), default=assets.DEFAULT, help="model to use"
+        "--model", choices=list(assets.MODELS), help="model to use (default: the one /model chose last)"
     )
     parser.add_argument(
         "--ocr", type=Path, metavar="IMAGE", help="print text from one local image and exit"
@@ -101,7 +101,8 @@ def main(argv=None):
                 root, name = opts.root, str(image)
             say(extract(Workspace(root), name))
             return 0
-        assets.choose(opts.model)
+        saved = settings.load().get("model")
+        assets.choose(opts.model or (saved if saved in assets.MODELS else assets.DEFAULT))
         session = Session(opts.root or Path.cwd(), interactive=not opts.prompt)
         session.raw_mode = opts.raw
     except (OSError, ValueError) as err:
@@ -113,6 +114,8 @@ def main(argv=None):
             session.editor = Editor(Suggest(COMMANDS, session.ws.files, session.model_options), status=assets.label)
         mode = "Raw Transformer" if opts.raw else "Local coding assistant"
         ui.banner(__version__, mode, session.ws.root, assets.label())
+        if session.editor and (news := update.notice(__version__)):
+            say(news, "↑")
     stop = prepare_model(opts)
     if stop is not None:
         return stop

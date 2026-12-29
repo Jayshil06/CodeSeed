@@ -9,7 +9,7 @@ import threading
 from itertools import islice
 from pathlib import Path
 
-from . import answer, assets, research, ui
+from . import answer, assets, research, settings, ui
 from .commands import ALIASES, COMMANDS, EXAMPLES, HELP, translate  # noqa: F401  tests import HELP and COMMANDS from here
 from .engine import Decoder
 from .ocr import SIGNATURES, extract, recognize
@@ -89,7 +89,7 @@ class Session:
         "/find": "search",
         "/undo": "undo",
         "/replace": "replace",
-        "/research": "set_research",
+        "/settings": "change_settings",
         "/sources": "show_sources",
     }
 
@@ -210,12 +210,9 @@ class Session:
     def choose_model(self, name):
         if not name and self.editor:
             # In a terminal, pick with the arrow keys and Enter, as other coding agents do.
-            from prompt_toolkit.shortcuts import choice
-
-            try:
-                name = choice("Choose a model. Enter selects, Ctrl+C keeps the current one.",
-                              options=list(self.model_lines()), default=assets.selected)
-            except (KeyboardInterrupt, EOFError):
+            name = self.pick("Choose a model. Enter selects, Ctrl+C keeps the current one.",
+                             list(self.model_lines()), assets.selected)
+            if name is None:
                 say(f"Still using {assets.MODELS[assets.selected][0]}.", ui.ICON)
                 return
         if name:
@@ -238,6 +235,7 @@ class Session:
                         return
                 # The next request loads the newly selected model's files.
                 self.model = self.generator = self.language = None
+            settings.put("model", assets.selected)  # new sessions start with it too
             say(f"Using {assets.MODELS[assets.selected][0]}.", "✓")
             return
         for key, line in self.model_lines():
@@ -266,17 +264,52 @@ class Session:
                 return False
             on = on.strip().lower() in ("y", "yes")
             research.remember(on)
-            say("Change it any time with /research on or /research off.")
+            say("Change it any time with /settings research.")
         return bool(on)
 
-    def set_research(self, rest):
-        choice = rest.strip().lower()
-        if choice in ("on", "off"):
-            research.remember(choice == "on")
-        elif choice:
-            raise ValueError("Use /research on or /research off.")
-        state = {True: "on", False: "off", None: "not set yet. I'll ask the first time I'm unsure"}
-        say(f"Research in the official docs is {state[research.enabled()]}.")
+    def pick(self, message, options, default):
+        """The value of the option chosen with the arrow keys and Enter, or None after Ctrl+C."""
+        from prompt_toolkit.shortcuts import choice
+
+        try:
+            return choice(message, options=options, default=default)
+        except (KeyboardInterrupt, EOFError):
+            return None
+
+    def setting(self, name):
+        if name == "model":
+            saved = settings.load().get("model")
+            return assets.MODELS[saved if saved in assets.MODELS else assets.DEFAULT][0]
+        return settings.get(name)
+
+    def change_settings(self, rest):
+        """All settings in one place: a picker in a terminal, or /settings NAME VALUE."""
+        name, _, value = rest.strip().lower().partition(" ")
+        value = value.strip()
+        if not name and self.editor:
+            rows = [(key, f"{key:<9} {self.setting(key):<13} {about}") for key, about in settings.OPTIONS.items()]
+            name = self.pick("Settings. Enter changes one, Ctrl+C closes.", rows, "model")
+            if name is None:
+                return
+        if not name:
+            for key, about in settings.OPTIONS.items():
+                ui.paint(("leaf", f"  {key:<9} "), ("", f"{self.setting(key):<13} "), ("dim", about))
+            say("Change one with /settings NAME VALUE, such as /settings research off.")
+            return
+        if name not in settings.OPTIONS:
+            raise ValueError("I don't have that setting. Settings: " + ", ".join(settings.OPTIONS) + ".")
+        if name == "model":
+            self.choose_model(value)  # switches now and saves it for new sessions
+            return
+        choices = settings.VALUES[name]
+        if not value and self.editor:
+            value = self.pick(f"{settings.OPTIONS[name]}.", [(v, v) for v in choices], settings.get(name))
+            if value is None:
+                return
+        if value not in choices:
+            raise ValueError(f"Use /settings {name} followed by " + ", ".join(choices[:-1]) + f" or {choices[-1]}.")
+        settings.put(name, value)
+        say(f"{name.capitalize()} is now {value}.", "✓")
 
     def show_sources(self, rest):
         if not self.sources:

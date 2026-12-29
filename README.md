@@ -52,7 +52,8 @@ Type a request in plain English, or use a command.
 | `/fix maths.py divide` | Suggests a fix for one Python function |
 | `/save search.py` | Saves the last answer |
 | `/undo` | Reverses the last saved change |
-| `/model` | Shows the model in use. CodeSeed 1.2 is the default: it writes from similar examples it finds in a reference pack or in the official docs (up to 380 MB with the pack). It refuses more harmless security-related requests than 1.1. `/model codeseed-1.1` switches to the earlier model, which answers without examples |
+| `/settings` | Every setting in one place: the model, research and update checks. In a terminal it opens a picker; `/settings NAME VALUE` changes one directly |
+| `/model` | Shows or changes the model. Your choice is kept for new sessions. CodeSeed 1.2 is the default: it writes from similar examples it finds in a reference pack or in the official docs (up to 380 MB with the pack). It refuses more harmless security-related requests than 1.1. `/model codeseed-1.1` switches to the earlier model, which answers without examples |
 | `/help` | Lists every command |
 | `/quit` | Closes CodeSeed |
 
@@ -66,11 +67,12 @@ CodeSeed answers with the model on your computer. When it isn't confident in an 
 
 | Type this | What happens |
 | --- | --- |
-| `/research on` or `/research off` | Turns the docs search on or off. `/research` shows the current setting |
+| `/settings research on` or `off` | Turns the docs search on or off. `/settings` shows every setting |
 | `/sources` | Shows the sources behind the last answer again, with their code |
 
 - Your request never leaves your computer. CodeSeed downloads each site's own search index, matches your request locally, and then fetches only the matching docs pages. It never sends your files.
 - Only code under the license its site states is used: PSF for Python, MIT or Apache-2.0 for Rust, BSD-3-Clause for Go. Fetched code is untrusted: CodeSeed never runs it, leaves out code that holds secrets or dangerous commands, and shows its source and license under the answer.
+- In an interactive session, CodeSeed also asks pypi.org once a day for the newest CodeSeed version number, and tells you at the next start when an update is out. It sends nothing else. Turn it off with `/settings updates off` or the environment variable `CODESEED_NO_UPDATE_CHECK=1`.
 - Research works with CodeSeed 1.2, the model trained to read examples. Indexes and pages are kept for 7 days in `.cache/codeseed/tools` in your home folder, and the setting in `.codeseed/settings.json`.
 
 ## Common problems
