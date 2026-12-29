@@ -3,8 +3,7 @@ name: Install tests
 # Installs CodeSeed from nothing on fresh machines, from this source and from the published
 # PyPI and npm packages, then checks that it downloads the model, answers and refuses.
 on:
-  # Pushes to main only: a pull request from a branch runs these jobs already, and two runs of one
-  # commit compete for the few macOS runners a free account gets, so queued macOS jobs were cancelled.
+  # Pushes to main only: a pull request from a branch runs these jobs already.
   push:
     branches: [main]
   pull_request:
@@ -13,7 +12,7 @@ on:
 permissions:
   contents: read
 
-# A newer push replaces a run still in progress, so queued macOS jobs don't pile up and get cancelled.
+# A newer push replaces a run still in progress.
 concurrency:
   group: install-${{ github.ref }}
   cancel-in-progress: true
@@ -27,15 +26,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # No macOS: GitHub gives free accounts few macOS runners, and queued macOS jobs were cancelled unrun.
+        os: [ubuntu-latest, windows-latest]
         python: ["3.10", "3.13", "3.14"]
-        # This is the only macOS job. GitHub gives free accounts few macOS runners, and queued macOS jobs
-        # were cancelled unrun. The other jobs' macOS paths are the Linux ones, which run below.
-        exclude:
-          - os: macos-latest
-            python: "3.10"
-          - os: macos-latest
-            python: "3.14"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
