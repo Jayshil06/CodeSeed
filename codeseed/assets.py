@@ -6,7 +6,7 @@ from pathlib import Path
 
 # Exact commits, so a new model upload never changes an installed CLI.
 REVISION = "3ccbe76288f668df4e31a998bca5e047c2dca21c"
-REVISION_1_2 = "a0105256963d7c6e6e25ff9a35aa41b533ac7abf"
+REVISION_1_2 = "ee43d512d934eb8c604e03b4161873a8ca81a1d3"
 # Models the CLI offers, by the name /model and --model take: display name, repository, commit.
 MODELS = {
     "codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION),
