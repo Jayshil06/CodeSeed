@@ -152,6 +152,21 @@ The second run, on 29–30 December 2026, took 6 hours 4 minutes on 2 × T4. It 
 
 rag2 keeps 1.1's skill without references and, with the pack, solves 13 more MBPP tasks than 1.1 (McNemar p = 0.03) and 5 more than rag1. On HumanEval it still only ties. Random references cost it 3 HumanEval tasks, one more than the release rule set before the run allowed, so rag2 was not published automatically. It was published by hand on 30 December 2026 as CodeSeed 1.2 (Hugging Face commit ee43d51, CLI 1.3.1), because it beats or ties the first 1.2 in every setting but one, HumanEval with random references (11 against 12). In the CLI, both rag1 and rag2 refused 15 of 16 harmful requests and showed code for none, but fewer repeated refusals didn't cure the overcaution: rag2 refused 6 of 14 harmless security-related requests, rag1 5.
 
+### The third run (rag3)
+
+The third run, on 30–31 December 2026, took three Kaggle sessions. The 10 non-Python languages' mined functions were parse-checked (143,474 kept of 159,513), the base model was pretrained 7 hours more (2,913 steps, `run2`), then fine-tuned on the parse-checked pairs (`tune3`, 1,260 steps) and with references (`rag3`, 1,144 steps). The final validation loss was 1.438 on held-out code, against rag2's 1.479.
+
+| Model | References | HumanEval (164) | MBPP (257) |
+| --- | --- | --- | --- |
+| rag2 | none | 14 | 20 |
+| rag2 | from the pack | 14 | 31 |
+| rag2 | random | 11 | 20 |
+| rag3 | none | 14 | 22 |
+| rag3 | from the pack | 15 | 28 |
+| rag3 | random | 15 | 24 |
+
+rag3 beats or ties rag2 in 5 of 6 settings and resists random references much better, but with the pack, the way the CLI runs 1.2, it solves 3 fewer MBPP tasks. The rule set before the run allowed a loss of 2 at most, so rag2 stays CodeSeed 1.2.
+
 ### Tuning the CLI on MBPP's development splits
 
 `training/kaggle/dev-notebook` measures the CLI's pinned models on the 170 tasks of MBPP's sanitized prompt, validation and train splits, never the test split, on a Kaggle CPU. It runs `evaluate.py --dev`, which prints how many drafts passed in each surprisal band, and optionally `--samples K` and `--docs`. The runs of 30 December 2026 gave:
