@@ -59,7 +59,11 @@ MBPP = (
     "4bb6404fdc6cacfda99d4ac4205087b89d32030c",
     "sanitized/test-00000-of-00001.parquet",
 )
+# MBPP's sanitized prompt, validation and train splits, for tuning the CLI's thresholds without the test split.
+MBPP_DEV = [(MBPP[0], MBPP[1], f"sanitized/{split}-00000-of-00001.parquet") for split in ("prompt", "validation", "train")]
 SETTINGS = ("none", "pack", "distractors")
+# Edges of the surprisal bands that bands() counts, for choosing a model's thresholds in codeseed/neural.py.
+EDGES = (0, 0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.25, 0.30, math.inf)
 # Ways to write files, open connections, start processes or escape, refused before anything runs.
 DENY_MODULES = {
     "os", "sys", "subprocess", "shutil", "socket", "pathlib", "ctypes", "multiprocessing", "signal",
@@ -258,10 +262,13 @@ def download(repo, revision, name):
     return pq.read_table(path).to_pylist()
 
 
-def tasks():
-    """HumanEval and MBPP as dicts of bench, task_id, request, entry_point, setup, test and canonical."""
+def tasks(dev=False):
+    """HumanEval and MBPP as dicts of bench, task_id, request, entry_point, setup, test and canonical.
+
+    With dev, MBPP's development splits only, which may tune settings that the test results judge.
+    """
     found = []
-    for t, p in zip(download(*HUMANEVAL), download(*INSTRUCTIONS), strict=True):
+    for t, p in [] if dev else zip(download(*HUMANEVAL), download(*INSTRUCTIONS), strict=True):
         if t["entry_point"] != p["entry_point"]:
             raise ValueError(f"HumanEvalPack does not match HumanEval at {t['task_id']}.")
         prompt, entry = t["prompt"], t["entry_point"]
@@ -272,7 +279,7 @@ def tasks():
             setup=prompt[: head.start()] if head else "",
             test=f"{t['test']}\n\ncheck({entry})", canonical=prompt + t["canonical_solution"],
         ))
-    for t in download(*MBPP):
+    for t in (row for split in MBPP_DEV for row in download(*split)) if dev else download(*MBPP):
         request = (
             f"{t['prompt']}\n\nYour code should pass the following assertion:\n"
             f"```python\n{t['test_list'][0]}\n```"
@@ -326,6 +333,18 @@ def measure(model, found, conn, setting, tau=0.5, seconds=2.0):
             search_ms=round(1000 * searched, 1),
         ))
     return rows
+
+
+def bands(rows, setting):
+    """How many drafts passed in each surprisal band, as (low, high, passed, drafts)."""
+    found = [r for r in rows if r["setting"] == setting and r["nll"] is not None]
+    out = []
+    for low, high in zip(EDGES, EDGES[1:]):
+        inside = [r for r in found if low <= r["nll"] < high]
+        if inside:
+            # None for the open last band, since JSON has no infinity
+            out.append((low, high if math.isfinite(high) else None, sum(r["status"] == "pass" for r in inside), len(inside)))
+    return out
 
 
 def wins(rows, setting):
@@ -403,8 +422,9 @@ def main():
     p.add_argument("--name", required=True, help="the model's name in the results, such as 1.2")
     p.add_argument("--baseline", type=Path, help="another model's NAME.jsonl, such as 1.1's")
     p.add_argument("--tau", type=float, default=0.5, help="least coverage of a pack reference")
+    p.add_argument("--dev", action="store_true", help="MBPP's development splits, with surprisal bands")
     args = p.parse_args()
-    found = tasks()
+    found = tasks(args.dev)
     totals = Counter(t["bench"] for t in found)
     passed = Counter(t["bench"] for t in found if check(t, t["canonical"])[0] == "pass")
     print(json.dumps(dict(model=args.name, setting="canonical solutions", passed=passed, total=totals)), flush=True)
@@ -424,9 +444,11 @@ def main():
     if args.baseline:
         baseline = [json.loads(line) for line in args.baseline.read_text(encoding="utf8").splitlines()]
     rows, lines = [], []
-    for setting in SETTINGS:
+    for setting in SETTINGS[:2] if args.dev else SETTINGS:
         rows += measure(model, found, conn, setting, args.tau)
         for line in summarize(args.name, rows, setting, baseline):
+            if args.dev:
+                line["bands"] = bands(rows, setting)
             print(json.dumps(line), flush=True)
             lines.append(line)
     conn.close()

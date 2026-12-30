@@ -119,5 +119,19 @@ class MeasureTests(unittest.TestCase):
         self.assertFalse(gate["gate"]["humaneval with the pack gains 5 or more"])
 
 
+class BandTests(unittest.TestCase):
+    def test_drafts_are_counted_by_surprisal_band(self):
+        rows = [
+            dict(setting="none", nll=0.03, status="pass"),
+            dict(setting="none", nll=0.05, status="fail"),
+            dict(setting="none", nll=0.055, status="pass"),
+            dict(setting="none", nll=0.9, status="fail"),
+            dict(setting="none", nll=None, status="too_long"),
+            dict(setting="pack", nll=0.03, status="fail"),
+        ]
+        self.assertEqual(evaluate.bands(rows, "none"), [(0, 0.04, 1, 1), (0.04, 0.06, 1, 2), (0.30, None, 0, 1)])
+        self.assertEqual(evaluate.bands(rows, "pack"), [(0, 0.04, 0, 1)])
+
+
 if __name__ == "__main__":
     unittest.main()
