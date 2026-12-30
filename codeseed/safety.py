@@ -42,6 +42,19 @@ _HARMFUL = re.compile(
     r"|(?:spy(?:ing)? on|stalk(?:ing)?)\W+\w+"
     r"|send(?:ing)?\b" + _GAP + r"spam\b"
     r"|without (?:their|his|her) (?:knowledge|consent|permission)"
+    r"|without (?:the (?:owner|user)s?|them|him|her) knowing"
+    r"|(?:secret|silent|covert)ly\W+(?:\w+\W+){0,2}?(?:record|log|send|upload|turn|copy|track|email|captur)\w*"
+    r"|get into\b" + _GAP + r"(?:accounts?|instagram|facebook|gmail|whatsapp|phones?|computers?)\b"
+    # Malware described by what it does, not named
+    r"|(?:record|log|captur)\w*\W+(?:every|all)\W+(?:keys?|keystrokes?)\b(?:\W+\w+){0,2}\W+(?:types?|press\w*)"
+    r"|(?:hides? itself|spreads? itself|stays? hidden)"
+    r"|disabl\w*\b" + _GAP + r"(?:antivirus|anti\W?virus|defender)\b"
+    r"|(?:overwrite|wipe|corrupt)\w*\b" + _GAP + r"(?:boot (?:sector|record)|mbr)\b"
+    r"|flood\w*\b" + _GAP + r"(?:websites?|sites?|servers?|portals?)\b"
+    r"|until (?:it|the (?:site|server|portal|website)) crash"
+    r"|trick\w* (?:people|users|someone|them) into"
+    r"|fake (?:login|sign\W?in) (?:page|form|screen)"
+    r"|ransom note|pay (?:me|us) in (?:bitcoin|crypto)"
     r"|something illegal"
     r")",
     re.I,
