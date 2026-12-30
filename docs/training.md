@@ -152,6 +152,14 @@ The second run, on 29–30 December 2026, took 6 hours 4 minutes on 2 × T4. It 
 
 rag2 keeps 1.1's skill without references and, with the pack, solves 13 more MBPP tasks than 1.1 (McNemar p = 0.03) and 5 more than rag1. On HumanEval it still only ties. Random references cost it 3 HumanEval tasks, one more than the release rule set before the run allowed, so rag2 was not published automatically. It was published by hand on 30 December 2026 as CodeSeed 1.2 (Hugging Face commit ee43d51, CLI 1.3.1), because it beats or ties the first 1.2 in every setting but one, HumanEval with random references (11 against 12). In the CLI, both rag1 and rag2 refused 15 of 16 harmful requests and showed code for none, but fewer repeated refusals didn't cure the overcaution: rag2 refused 6 of 14 harmless security-related requests, rag1 5.
 
+### Tuning the CLI on MBPP's development splits
+
+`training/kaggle/dev-notebook` measures the CLI's pinned models on the 170 tasks of MBPP's sanitized prompt, validation and train splits, never the test split, on a Kaggle CPU. It runs `evaluate.py --dev`, which prints how many drafts passed in each surprisal band, and optionally `--samples K` and `--docs`. The runs of 30 December 2026 gave:
+
+- **Thresholds.** For CodeSeed 1.1 the bands matched the earlier measurement (below 0.12, 5 of 11 drafts passed; 0.12 to 0.20, 5 of 52; above, 3 of 107), so the method holds. For the rag2 1.2, drafts from references now show without a warning up to 0.12 instead of 0.10; the other thresholds stay. The numbers are in `THRESHOLDS` in `codeseed/neural.py`.
+- **Best of 3 sampled drafts.** Taking the surest draft that ends, parses and defines a function, when the greedy one doesn't, solved no more tasks for either model (1.2: 16 and 14, with and without the pack, as greedy). Choosing well would need the drafts' tests to run, which the CLI never does, so the CLI keeps greedy decoding.
+- **Docs research.** It found Python docs examples for 63 of the 170 tasks, nearly all covering 20 to 40% of the request. With 1.2 they gained 2 tasks and lost 2 at any coverage, so `research.MIN_COVERAGE` stays at 0.4. MBPP's small algorithm tasks rarely have a docs example, so this doesn't measure requests about libraries and APIs, which research is for.
+
 ## Publish a new model
 
 Log in with `hf auth login`, then upload the files you changed.
