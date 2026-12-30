@@ -30,11 +30,11 @@ Each session continues from the previous session's output, so you only push it a
 
 | Session | Machine | What it does | Expected end (IST) |
 | --- | --- | --- | --- |
-| 1 | CPU | Builds the pairs `tune3` (parse-checked) and `rag3` | about 16:00, 30 Dec |
-| 2 | GPU (T4 x2) | `run2`: 7 h more pretraining from `run/`, then `tune3`: 3 h fine-tune | about 02:30, 31 Dec |
+| 1 | CPU | Builds the pairs `tune3` (parse-checked) and `rag3` | Done, 16:05, 30 Dec (version 7) |
+| 2 | GPU (T4 x2) | `run2`: 7 h more pretraining from `run/` (2,913 steps), then `tune3`: 3 h fine-tune | Started 16:35, 30 Dec (version 8); `run2` ends about 23:35, the session about 02:40, 31 Dec |
 | 3 | GPU | `rag3`: 2.5 h fine-tune from `tune3`, the new 1.2, then evaluation into `eval/rag3.json` | about 07:30, 31 Dec |
 
-Session 1 was pushed with GPU switched off for that push only. The committed `kernel-metadata.json` has GPU on, so a plain push starts a GPU session.
+Session 1 kept 143,474 parse-checked functions in the 10 non-Python languages (the previous build had 159,513) and 167,037 rag3 examples. It was pushed with GPU switched off for that push only. The committed `kernel-metadata.json` has GPU on, so a plain push starts a GPU session.
 
 ### Check the status
 
