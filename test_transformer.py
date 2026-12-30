@@ -106,6 +106,24 @@ class GenerationRules(unittest.TestCase):
         self.assertNotIn("person", note)
         self.assertNotEqual(answer, "person.get('name')")
 
+    def test_sampling_repeats_with_its_seed(self):
+        class Flat(_Net):
+            def __init__(self):
+                pass
+
+            def step(self, ids, cache=None):
+                logits = torch.zeros(1, 64)
+                logits[0, :4] = -100.0  # never a special token
+                return logits, cache
+
+        neural = Neural.__new__(Neural)
+        neural.net, neural.tok = Flat(), _Tok()
+        draws = [neural.generate("x", limit=6, temperature=1.0, seed=seed).text for seed in (7, 7, 8)]
+        self.assertEqual(draws[0], draws[1])
+        self.assertNotEqual(draws[0], draws[2])
+        # Without a temperature, decoding stays greedy: the first top token each time.
+        self.assertEqual(neural.generate("x", limit=3).text, "4 4 4")
+
     def test_model_refusal_is_not_code(self):
         refusal = "I can’t help with code that harms people, steals data or breaks into systems."
         neural = Neural.__new__(Neural)

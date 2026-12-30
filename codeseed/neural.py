@@ -107,16 +107,22 @@ class Neural:
         return [BOS, *ids, SEP]
 
     @torch.inference_mode()
-    def generate(self, prompt, limit=320):
+    def generate(self, prompt, limit=320, temperature=0.0, seed=0):
+        """Greedy decoding, or sampling at a temperature with a seed, so a draft can be repeated exactly."""
         ids = self.prefix(prompt)
         generated = []
         losses = []
         cache = None
         ended = False
         repeated = False
+        rng = None
         for _ in range(min(limit, self.net.context - len(ids) + 1)):
             logits, cache = self.net.step(torch.tensor([ids]), cache)
-            token = int(logits[0].argmax())
+            if temperature:
+                rng = rng or torch.Generator(device=logits.device).manual_seed(seed)
+                token = int(torch.multinomial((logits[0] / temperature).softmax(0), 1, generator=rng))
+            else:
+                token = int(logits[0].argmax())
             losses.append(-float(logits[0].log_softmax(0)[token]))
             if token < 4:
                 ended = token == EOS

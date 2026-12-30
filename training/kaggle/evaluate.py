@@ -309,7 +309,25 @@ def references(conn, task, setting, ids, tau, seconds):
     return []
 
 
-def measure(model, found, conn, setting, tau=0.5, seconds=2.0):
+def usable(answer):
+    """Whether a draft could be shown without running it: it ended, parses and defines a function."""
+    try:
+        tree = ast.parse(drop_main_guard(extract(answer.text)))
+    except (SyntaxError, ValueError):
+        return False
+    return answer.ended and not getattr(answer, "repeated", False) and any(isinstance(n, ast.FunctionDef) for n in tree.body)
+
+
+def best_of(model, prompt, samples, temperature):
+    """The greedy draft, or when it isn't usable, the surest usable one of a few sampled drafts."""
+    greedy = model.generate(prompt)
+    if not samples or usable(greedy):
+        return greedy
+    drafts = [model.generate(prompt, temperature=temperature, seed=seed) for seed in range(1, samples + 1)]
+    return min((d for d in drafts if usable(d)), key=lambda d: d.nll, default=greedy)
+
+
+def measure(model, found, conn, setting, tau=0.5, seconds=2.0, samples=0, temperature=0.7):
     """One result per task. model needs tok and generate(prompt), like codeseed.neural.Neural."""
     ids = pack.ids(conn).get("Python", [])
     rows = []
@@ -321,13 +339,13 @@ def measure(model, found, conn, setting, tau=0.5, seconds=2.0):
         # The CLI's test of which references context() kept
         used = [r for r in refs if "Reference: " + r.title[:120] + "\n" + r.code.partition("\n")[0] in prompt]
         try:
-            answer = model.generate(prompt)
+            answer = best_of(model, prompt, samples, temperature)
             status, reason = check(task, drop_main_guard(extract(answer.text)))
             nll = answer.nll if math.isfinite(answer.nll) else None
         except ValueError as exc:  # a request too long for the model's context
             status, reason, nll = "too_long", str(exc)[:200], None
         rows.append(dict(
-            bench=task["bench"], task_id=task["task_id"], setting=setting, status=status,
+            bench=task["bench"], task_id=task["task_id"], setting=setting + (f"-best{samples}" if samples else ""), status=status,
             reason=reason, nll=nll, references=[r.source for r in used],
             similarity=round(max((similarity(r.code, task["canonical"]) for r in used), default=0.0), 3),
             search_ms=round(1000 * searched, 1),
@@ -423,6 +441,7 @@ def main():
     p.add_argument("--baseline", type=Path, help="another model's NAME.jsonl, such as 1.1's")
     p.add_argument("--tau", type=float, default=0.5, help="least coverage of a pack reference")
     p.add_argument("--dev", action="store_true", help="MBPP's development splits, with surprisal bands")
+    p.add_argument("--samples", type=int, default=0, help="also measure the best of this many sampled drafts")
     args = p.parse_args()
     found = tasks(args.dev)
     totals = Counter(t["bench"] for t in found)
@@ -444,8 +463,11 @@ def main():
     if args.baseline:
         baseline = [json.loads(line) for line in args.baseline.read_text(encoding="utf8").splitlines()]
     rows, lines = [], []
-    for setting in SETTINGS[:2] if args.dev else SETTINGS:
-        rows += measure(model, found, conn, setting, args.tau)
+    runs = [(s, 0) for s in (SETTINGS[:2] if args.dev else SETTINGS)]
+    runs += [(s, args.samples) for s in (SETTINGS[:2] if args.dev else SETTINGS) if args.samples]
+    for setting, samples in runs:
+        rows += measure(model, found, conn, setting, args.tau, samples=samples)
+        setting += f"-best{samples}" if samples else ""
         for line in summarize(args.name, rows, setting, baseline):
             if args.dev:
                 line["bands"] = bands(rows, setting)

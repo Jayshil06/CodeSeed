@@ -133,5 +133,27 @@ class BandTests(unittest.TestCase):
         self.assertEqual(evaluate.bands(rows, "pack"), [(0, 0.04, 0, 1)])
 
 
+class BestOfTests(unittest.TestCase):
+    def test_greedy_unless_unusable_then_the_surest_usable_sample(self):
+        from types import SimpleNamespace as Draft
+
+        good = Draft(text="def f():\n    return 1", ended=True, nll=0.3, repeated=False)
+        sure = Draft(text="def f():\n    return 2", ended=True, nll=0.1, repeated=False)
+        broken = Draft(text="def f(:", ended=True, nll=0.05, repeated=False)
+        cut = Draft(text="def f():\n    return", ended=False, nll=0.01, repeated=False)
+
+        class Model:
+            def __init__(self, greedy, samples):
+                self.greedy, self.samples = greedy, samples
+
+            def generate(self, prompt, temperature=0.0, seed=0):
+                return self.samples[seed - 1] if temperature else self.greedy
+
+        self.assertIs(evaluate.best_of(Model(good, [sure]), "p", 1, 0.7), good)
+        self.assertIs(evaluate.best_of(Model(broken, [cut, good, sure]), "p", 3, 0.7), sure)
+        self.assertIs(evaluate.best_of(Model(broken, [cut]), "p", 1, 0.7), broken)
+        self.assertIs(evaluate.best_of(Model(broken, [good]), "p", 0, 0.7), broken)
+
+
 if __name__ == "__main__":
     unittest.main()
