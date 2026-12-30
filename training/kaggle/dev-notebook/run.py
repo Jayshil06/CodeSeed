@@ -23,4 +23,4 @@ for key, (_, repo, revision) in assets.MODELS.items():
     for name in ("transformer.pt", "bpe.json"):
         shutil.copyfile(hf_hub_download(repo, name, revision=revision), f"{folder}/{name}")
     subprocess.run([sys.executable, "/tmp/src/training/kaggle/evaluate.py", "--dev", "--model", f"{folder}/transformer.pt",
-                    "--pack", pack, "--out", "/kaggle/working/eval-dev", "--name", key, "--samples", str(SAMPLES)], check=True)
+                    "--pack", pack, "--out", "/kaggle/working/eval-dev", "--name", key, "--samples", str(SAMPLES), "--docs"], check=True)

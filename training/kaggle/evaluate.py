@@ -62,6 +62,9 @@ MBPP = (
 # MBPP's sanitized prompt, validation and train splits, for tuning the CLI's thresholds without the test split.
 MBPP_DEV = [(MBPP[0], MBPP[1], f"sanitized/{split}-00000-of-00001.parquet") for split in ("prompt", "validation", "train")]
 SETTINGS = ("none", "pack", "distractors")
+# The least coverage of a docs example measured with --docs, below the CLI's research.MIN_COVERAGE, so the
+# results show which coverage helps.
+DOCS_LEAST = 0.2
 # Edges of the surprisal bands that bands() counts, for choosing a model's thresholds in codeseed/neural.py.
 EDGES = (0, 0.04, 0.06, 0.08, 0.10, 0.12, 0.14, 0.16, 0.18, 0.20, 0.25, 0.30, math.inf)
 # Ways to write files, open connections, start processes or escape, refused before anything runs.
@@ -306,6 +309,10 @@ def references(conn, task, setting, ids, tau, seconds):
         # Seeded by the task, so every model sees the same distractors.
         rng = random.Random(f"{task['bench']} {task['task_id']}")
         return [r for r in (pack.row(conn, i) for i in rng.sample(ids, 2)) if r]
+    if setting == "docs":
+        from codeseed import research
+
+        return research.find(task["request"], "Python", least=DOCS_LEAST)
     return []
 
 
@@ -348,7 +355,7 @@ def measure(model, found, conn, setting, tau=0.5, seconds=2.0, samples=0, temper
             bench=task["bench"], task_id=task["task_id"], setting=setting + (f"-best{samples}" if samples else ""), status=status,
             reason=reason, nll=nll, references=[r.source for r in used],
             similarity=round(max((similarity(r.code, task["canonical"]) for r in used), default=0.0), 3),
-            search_ms=round(1000 * searched, 1),
+            search_ms=round(1000 * searched, 1), coverage=round(max((r.score for r in used), default=0.0), 3),
         ))
     return rows
 
@@ -442,6 +449,7 @@ def main():
     p.add_argument("--tau", type=float, default=0.5, help="least coverage of a pack reference")
     p.add_argument("--dev", action="store_true", help="MBPP's development splits, with surprisal bands")
     p.add_argument("--samples", type=int, default=0, help="also measure the best of this many sampled drafts")
+    p.add_argument("--docs", action="store_true", help="also measure examples that research finds in the Python docs")
     args = p.parse_args()
     found = tasks(args.dev)
     totals = Counter(t["bench"] for t in found)
@@ -465,6 +473,7 @@ def main():
     rows, lines = [], []
     runs = [(s, 0) for s in (SETTINGS[:2] if args.dev else SETTINGS)]
     runs += [(s, args.samples) for s in (SETTINGS[:2] if args.dev else SETTINGS) if args.samples]
+    runs += [("docs", 0)] if args.docs else []
     for setting, samples in runs:
         rows += measure(model, found, conn, setting, args.tau, samples=samples)
         setting += f"-best{samples}" if samples else ""

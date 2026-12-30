@@ -107,7 +107,7 @@ def go_pages(query):
 PAGES = {"Python": python_pages, "Rust": rust_pages, "Go": go_pages}
 
 
-def find(query, language):
+def find(query, language, least=None):
     """Up to 2 docs examples that cover the request best. A failed download finds nothing."""
     from . import net
 
@@ -123,4 +123,5 @@ def find(query, language):
             continue  # one page that fails leaves the other
     # pkg.go.dev shows each example's printed output in a block of its own, which is not code.
     scored = [replace(r, score=coverage(query, r)) for r in refs if not r.code.startswith("Output:")]
-    return sorted((r for r in scored if r.score >= MIN_COVERAGE), key=lambda r: -r.score)[:2]
+    least = MIN_COVERAGE if least is None else least  # evaluate.py measures lower values
+    return sorted((r for r in scored if r.score >= least), key=lambda r: -r.score)[:2]
