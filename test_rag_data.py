@@ -1,5 +1,6 @@
 """CodeSeed 1.2's training pairs: the reference mix, and an example never sees itself as a reference."""
 
+import importlib.util
 import random
 import sys
 import unittest
@@ -116,6 +117,24 @@ class AnswersTests(unittest.TestCase):
             data.write_pairs(tok, pairs, out, Path(folder) / "tune-val.bin", 1025, every=0)
             found = rag_data.answers(out, tok)
         self.assertEqual(found, {hash(rag_data.norm(a)) for _, a in pairs})
+
+
+@unittest.skipUnless(importlib.util.find_spec("tree_sitter_language_pack"), "needs tree-sitter-language-pack, which run.py installs on Kaggle")
+class ParseCheckTests(unittest.TestCase):
+    def test_mined_functions_must_parse(self):
+        import tune_data
+
+        for lang, good, broken in [
+            ("Rust", "fn add(a: i32, b: i32) -> i32 { a + b }", "fn add(a: i32 { a +"),
+            ("Java", "public static int add(int a, int b) { return a + b; }", "public static int add(int a, int b) { return a + ; }"),
+            ("Go", "func Add(a, b int) int { return a + b }", "func Add(a, b int) int { return a + }"),
+            ("PHP", "function add($a, $b) { return $a + $b; }", "function add($a, $b) { return $a + ; }"),
+            ("C#", "public static int Add(int a, int b) { return a + b; }", "public static int Add(int a int b) { return }"),
+            ("Shell", 'greet() {\n  echo "hi $1"\n}', 'greet() {\n  echo "hi'),
+        ]:
+            with self.subTest(lang=lang):
+                self.assertTrue(tune_data.parses(good, lang))
+                self.assertFalse(tune_data.parses(broken, lang))
 
 
 if __name__ == "__main__":

@@ -10,7 +10,9 @@ from tempfile import TemporaryDirectory
 from unittest import mock
 
 RUN = Path(__file__).resolve().parent / "training" / "kaggle" / "notebook" / "run.py"
-TUNED = ["data/pretrain.bin", "run/transformer.pt", "tune2/transformer.pt"]
+BASE = ["data/pretrain.bin", "run/transformer.pt"]
+# Finished token files: their builders write NAME.json last.
+PAIRS = ["data/tune3.json", "data/rag3.json"]
 
 
 class NotebookTests(unittest.TestCase):
@@ -48,29 +50,39 @@ class NotebookTests(unittest.TestCase):
                     self.assertEqual(exc.code, 0)
         return [args for args in ran if args[0].endswith(".py")]
 
-    def test_codeseed_1_2_is_fine_tuned_from_1_1_with_the_pack(self):
-        commands = self.notebook(TUNED)
+    def test_every_training_set_is_built_before_any_training(self):
+        commands = self.notebook(BASE)
         names = [args[0].rsplit("/", 1)[-1] for args in commands]
         # The published pack is downloaded, so pack.py doesn't run.
-        self.assertEqual(names, ["prepare.py", "rag_data.py", "train.py"])
+        self.assertEqual(names, ["tune_data.py", "prepare.py", "rag_data.py", "train.py"])
+        rag_data = commands[2]
+        self.assertEqual(rag_data[rag_data.index("--exclude") + 1], "tune3")
+        # Then pretraining continues from run/, on code rather than on the new pairs.
         train = commands[-1]
-        self.assertEqual(train[train.index("--init") + 1], "/working/tune2/transformer.pt")
-        self.assertEqual(train[train.index("--pairs") + 1], "rag2")
-        # A session without a GPU builds the pack and the pairs, then stops before training.
-        self.assertEqual([args[0] for args in self.notebook(TUNED, gpu=False)], [args[0] for args in commands[:2]])
+        self.assertEqual(train[train.index("--init") + 1], "/working/run/transformer.pt")
+        self.assertNotIn("--pairs", train)
+        # A session without a GPU builds the training sets, then stops before training.
+        self.assertEqual([args[0] for args in self.notebook(BASE, gpu=False)], [args[0] for args in commands[:3]])
+
+    def test_codeseed_1_1_and_1_2_are_fine_tuned_in_turn(self):
+        [train] = self.notebook(BASE + PAIRS + ["run2/transformer.pt"])
+        self.assertEqual(train[train.index("--init") + 1], "/working/run2/transformer.pt")
+        self.assertEqual(train[train.index("--pairs") + 1], "tune3")
+        [train] = self.notebook(BASE + PAIRS + ["run2/transformer.pt", "tune3/transformer.pt"])
+        self.assertEqual(train[train.index("--init") + 1], "/working/tune3/transformer.pt")
+        self.assertEqual(train[train.index("--pairs") + 1], "rag3")
 
     def test_each_model_folder_is_measured_once(self):
-        trained = TUNED + ["pack/sources.json", "rag2/transformer.pt", "eval/tune2.json", "eval/tune2.jsonl"]
-        # Results of an earlier fine-tune, rag1, don't count for rag2.
-        commands = self.notebook(trained + ["eval/rag1.json"])
+        trained = BASE + PAIRS + ["run2/transformer.pt", "tune3/transformer.pt", "rag3/transformer.pt", "eval/tune3.json", "eval/tune3.jsonl"]
+        # Results of an earlier fine-tune, rag2, don't count for rag3.
+        commands = self.notebook(trained + ["eval/rag2.json"])
         self.assertEqual(len(commands), 1)
         evaluate = commands[0]
         self.assertTrue(evaluate[0].endswith("/kaggle/evaluate.py"))
-        self.assertEqual(evaluate[evaluate.index("--name") + 1], "rag2")
-        self.assertEqual(evaluate[evaluate.index("--model") + 1], "/working/rag2/transformer.pt")
-        self.assertEqual(evaluate[evaluate.index("--baseline") + 1], "/working/eval/tune2.jsonl")
-        self.assertEqual(self.notebook(trained + ["eval/rag2.json"]), [])
-
+        self.assertEqual(evaluate[evaluate.index("--name") + 1], "rag3")
+        self.assertEqual(evaluate[evaluate.index("--model") + 1], "/working/rag3/transformer.pt")
+        self.assertEqual(evaluate[evaluate.index("--baseline") + 1], "/working/eval/tune3.jsonl")
+        self.assertEqual(self.notebook(trained + ["eval/rag3.json"]), [])
 
 if __name__ == "__main__":
     unittest.main()

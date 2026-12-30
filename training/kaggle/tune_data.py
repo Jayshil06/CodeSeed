@@ -154,6 +154,28 @@ def script(code):
         yield text, body + "\n"
 
 
+# tree-sitter grammars for the parse check. A method needs a class around it, Go code a package clause
+# and PHP code an opening tag, or valid code wouldn't parse.
+GRAMMARS = {
+    "JavaScript": "javascript", "TypeScript": "typescript", "Java": "java", "C": "c", "C++": "cpp",
+    "C#": "csharp", "Go": "go", "Rust": "rust", "PHP": "php", "Shell": "bash",
+}
+WRAP = {"Java": ("class X {\n", "\n}"), "C#": ("class X {\n", "\n}"), "Go": ("package x\n", ""), "PHP": ("<?php\n", "")}
+_parsers = {}
+
+
+def parses(code, lang):
+    """Whether a mined function parses, so cut or half-copied code stays out of the pairs.
+
+    Needs tree-sitter-language-pack 0.13.0, which run.py installs. It bundles its grammars.
+    """
+    from tree_sitter_language_pack import get_parser
+
+    parser = _parsers.get(lang) or _parsers.setdefault(lang, get_parser(GRAMMARS[lang]))
+    head, tail = WRAP.get(lang, ("", ""))
+    return not parser.parse((head + code + tail).encode()).root_node.has_error
+
+
 def mine(docs):
     """Turn decoded files into (language, request, answer) triples. Runs in a worker process."""
     rng = random.Random(sum(map(len, docs)))
@@ -168,6 +190,8 @@ def mine(docs):
         if lang == "Shell":
             found += list(script(code))
         for text, func in found:
+            if not parses(func, lang):
+                continue
             form = rng.choice(TEMPLATES)
             out.append((lang, form.format(lang=lang, text=text, short=text.rstrip(".")), func))
     return out

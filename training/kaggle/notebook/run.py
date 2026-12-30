@@ -4,29 +4,37 @@ A run picks up the previous run's output, listed in kernel_sources, and skips ea
 is there. Training resumes from latest.pt. Token files, the pack and results whose summary file,
 written last, is missing come from an interrupted run and are built again.
   1. data.py writes the token files to data/. train.py pretrains them into run/.
-  2. tune_data.py and train.py --init fine-tune run/transformer.pt into TUNE_NAME/: CodeSeed 1.1.
-  3. pack.py builds pack/references.db, the decontaminated reference pack.
-  4. rag_data.py and train.py --init fine-tune TUNE_NAME/transformer.pt into RAG_NAME/ on requests
-     with references: the CodeSeed 1.2 candidate.
-  5. evaluate.py measures both models into eval/TUNE_NAME.json and eval/RAG_NAME.json, with and
+  2. tune_data.py writes TUNE_NAME's pairs, pack.py builds pack/references.db (or the published pack
+     is used), and rag_data.py writes RAG_NAME's pairs. No stage before this needs a GPU, so a CPU
+     session can build them all.
+  3. train.py --init continues pretraining run/transformer.pt into BASE_NAME/, unless it is "run".
+  4. train.py --init fine-tunes BASE_NAME/transformer.pt into TUNE_NAME/: CodeSeed 1.1.
+  5. train.py --init fine-tunes TUNE_NAME/transformer.pt into RAG_NAME/ on requests with references:
+     the CodeSeed 1.2 candidate.
+  6. evaluate.py measures both models into eval/TUNE_NAME.json and eval/RAG_NAME.json, with and
      without references.
 """
 import glob, os, shutil, subprocess, sys, time
 START = time.time()
 SESSION_HOURS = 11.6  # Kaggle stops GPU sessions at 12 hours
+CONTINUE_HOURS = 7
 TUNE_HOURS = 3
 RAG_HOURS = 2.5
 EVAL_HOURS = 1  # the most one model's evaluation should take
-# A new name starts a fresh fine-tune from run/transformer.pt instead of resuming an earlier one.
-TUNE_NAME = "tune2"
+# A new name continues pretraining from run/transformer.pt into it. "run" fine-tunes the first pretraining.
+BASE_NAME = "run2"
+# A new name starts a fresh fine-tune from BASE_NAME/transformer.pt instead of resuming an earlier one.
+TUNE_NAME = "tune3"
 # A new name starts a fresh fine-tune with references from TUNE_NAME/transformer.pt.
-RAG_NAME = "rag2"
+RAG_NAME = "rag3"
 # rag2 trains and is measured with the pack the CLI downloads with CodeSeed 1.2, which is Python only.
 # None builds a pack with pack.py instead.
 PUBLISHED_PACK = ("jayshil06/CodeSeed-1", "a0105256963d7c6e6e25ff9a35aa41b533ac7abf")
 DATA = ["--tokens", "1.6e9", "--hours", "3"]
 COMMON = ["--batch", "8", "--accum", "16", "--steps", "100000", "--save-minutes", "40", "--eval-batches", "10"]
 TRAIN = COMMON + ["--warmup", "500", "--fit", "100", "--log-every", "50", "--eval-every", "1000"]
+# More pretraining from the trained base: a short warmup to half the first run's learning rate.
+CONTINUE = COMMON + ["--warmup", "200", "--fit", "100", "--log-every", "50", "--eval-every", "1000", "--lr", "3e-4"]
 # A lower learning rate keeps what pretraining learned. A quarter of each batch stays plain code.
 TUNE = COMMON + ["--warmup", "100", "--fit", "50", "--log-every", "25", "--eval-every", "250",
                  "--lr", "1.5e-4", "--instruct-from", "0", "--instruct-share", "0.75", "--pairs", TUNE_NAME]
@@ -83,6 +91,14 @@ def train(out, stage, previous, hours):
         sys.exit(result.returncode)
     return os.path.exists(out + "/transformer.pt")
 
+def ready_for(hours, previous):
+    """Whether a fresh stage of this many hours fits in the session. --fit would squeeze the whole
+    schedule into the time left, which makes a different model, so a short session stops instead."""
+    if previous or left() >= hours + 0.25:
+        return True
+    print(f"{left():.2f} hours left, too few to start a {hours}-hour stage. Run again to train it.", flush=True)
+    return False
+
 def fresh(data, name):
     """True when NAME's token files are complete. The builders write NAME.json last, so without it
     any NAME files are from an interrupted run and are deleted."""
@@ -111,17 +127,11 @@ if not base:
     train(f"{WORK}/run", TRAIN, found("run/latest.pt"), SESSION_HOURS)
     sys.exit(0)
 base = carry(base, "run")
-tuned = found(f"{TUNE_NAME}/transformer.pt")
-if tuned:
-    tuned = carry(tuned, TUNE_NAME)
-else:
-    if not fresh(data, TUNE_NAME):
-        script("kaggle/tune_data.py", "--data", data, "--name", TUNE_NAME)
-    if not train(f"{WORK}/{TUNE_NAME}", TUNE + ["--init", base + "/transformer.pt"], found(f"{TUNE_NAME}/latest.pt"), TUNE_HOURS):
-        sys.exit(0)
-    tuned = f"{WORK}/{TUNE_NAME}"
 
-# Stage 3: the reference pack, built once and carried forward like data/, or the published one.
+# Stage 2: every training set, before any training, so a CPU session can build them.
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "tree-sitter-language-pack==0.13.0"], check=True)
+if not fresh(data, TUNE_NAME):
+    script("kaggle/tune_data.py", "--data", data, "--name", TUNE_NAME)
 if PUBLISHED_PACK:
     from huggingface_hub import hf_hub_download
 
@@ -135,27 +145,29 @@ else:
         shutil.rmtree(pack, ignore_errors=True)
         script("kaggle/pack.py", "--out", pack)
     pack += "/references.db"
+if not fresh(data, RAG_NAME):
+    if not os.path.exists("/tmp/code/data/legacy.jsonl"):
+        script("prepare.py")
+    script("kaggle/rag_data.py", "--data", data, "--pack", pack, "--name", RAG_NAME,
+           "--legacy", "/tmp/code/data/legacy.jsonl", "--exclude", TUNE_NAME, "--minutes", "240")
 
-# Stage 4: CodeSeed 1.2, fine-tuned from CodeSeed 1.1, not from the pretrained run/.
-rag = found(f"{RAG_NAME}/transformer.pt")
-if rag:
-    rag = carry(rag, RAG_NAME)
-else:
-    previous = found(f"{RAG_NAME}/latest.pt")
-    if not fresh(data, RAG_NAME):
-        if not os.path.exists("/tmp/code/data/legacy.jsonl"):
-            script("prepare.py")
-        script("kaggle/rag_data.py", "--data", data, "--pack", pack, "--name", RAG_NAME,
-               "--legacy", "/tmp/code/data/legacy.jsonl", "--exclude", TUNE_NAME, "--minutes", "240")
-    if not previous and left() < RAG_HOURS + 0.25:
-        # --fit would squeeze the whole schedule into the time left, which makes a different model.
-        print(f"{left():.2f} hours left, too few to start {RAG_NAME}. Run again to train it.", flush=True)
+def stage(name, args, init, hours):
+    """The folder of NAME's finished model: carried from the previous run, or trained from init now."""
+    done = found(f"{name}/transformer.pt")
+    if done:
+        return carry(done, name)
+    previous = found(f"{name}/latest.pt")
+    if not ready_for(hours, previous) or not train(f"{WORK}/{name}", args + ["--init", init + "/transformer.pt"], previous, hours):
         sys.exit(0)
-    if not train(f"{WORK}/{RAG_NAME}", RAG + ["--init", tuned + "/transformer.pt"], previous, RAG_HOURS):
-        sys.exit(0)
-    rag = f"{WORK}/{RAG_NAME}"
+    return f"{WORK}/{name}"
 
-# Stage 5: HumanEval and MBPP for 1.1 and 1.2, with and without references. Results take the model
+# Stages 3 to 5: more pretraining, CodeSeed 1.1, and CodeSeed 1.2 fine-tuned from 1.1, not from the base.
+if BASE_NAME != "run":
+    base = stage(BASE_NAME, CONTINUE, base, CONTINUE_HOURS)
+tuned = stage(TUNE_NAME, TUNE, base, TUNE_HOURS)
+rag = stage(RAG_NAME, RAG, tuned, RAG_HOURS)
+
+# Stage 6: HumanEval and MBPP for 1.1 and 1.2, with and without references. Results take the model
 # folder's name, so a new TUNE_NAME or RAG_NAME is measured instead of reusing an older model's results.
 results = found("eval/*.json")
 results = carry(results, "eval") if results else f"{WORK}/eval"
