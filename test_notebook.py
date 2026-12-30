@@ -73,7 +73,7 @@ class NotebookTests(unittest.TestCase):
         self.assertEqual(train[train.index("--pairs") + 1], "rag3")
 
     def test_each_model_folder_is_measured_once(self):
-        trained = BASE + PAIRS + ["run2/transformer.pt", "tune3/transformer.pt", "rag3/transformer.pt", "eval/tune3.json", "eval/tune3.jsonl"]
+        trained = BASE + PAIRS + ["run2/transformer.pt", "tune3/transformer.pt", "rag3/transformer.pt"]
         # Results of an earlier fine-tune, rag2, don't count for rag3.
         commands = self.notebook(trained + ["eval/rag2.json"])
         self.assertEqual(len(commands), 1)
@@ -81,7 +81,8 @@ class NotebookTests(unittest.TestCase):
         self.assertTrue(evaluate[0].endswith("/kaggle/evaluate.py"))
         self.assertEqual(evaluate[evaluate.index("--name") + 1], "rag3")
         self.assertEqual(evaluate[evaluate.index("--model") + 1], "/working/rag3/transformer.pt")
-        self.assertEqual(evaluate[evaluate.index("--baseline") + 1], "/working/eval/tune3.jsonl")
+        # The step before 1.2 isn't measured: the CLI's 1.1 stays the tune2 run.
+        self.assertNotIn("--baseline", evaluate)
         self.assertEqual(self.notebook(trained + ["eval/rag3.json"]), [])
 
 if __name__ == "__main__":

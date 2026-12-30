@@ -8,11 +8,11 @@ written last, is missing come from an interrupted run and are built again.
      is used), and rag_data.py writes RAG_NAME's pairs. No stage before this needs a GPU, so a CPU
      session can build them all.
   3. train.py --init continues pretraining run/transformer.pt into BASE_NAME/, unless it is "run".
-  4. train.py --init fine-tunes BASE_NAME/transformer.pt into TUNE_NAME/: CodeSeed 1.1.
+  4. train.py --init fine-tunes BASE_NAME/transformer.pt into TUNE_NAME/, on requests in every language.
+     The CLI's CodeSeed 1.1 stays the tune2 run; this one is only the step before CodeSeed 1.2.
   5. train.py --init fine-tunes TUNE_NAME/transformer.pt into RAG_NAME/ on requests with references:
      the CodeSeed 1.2 candidate.
-  6. evaluate.py measures both models into eval/TUNE_NAME.json and eval/RAG_NAME.json, with and
-     without references.
+  6. evaluate.py measures RAG_NAME into eval/RAG_NAME.json, with and without references.
 """
 import glob, os, shutil, subprocess, sys, time
 START = time.time()
@@ -167,16 +167,13 @@ if BASE_NAME != "run":
 tuned = stage(TUNE_NAME, TUNE, base, TUNE_HOURS)
 rag = stage(RAG_NAME, RAG, tuned, RAG_HOURS)
 
-# Stage 6: HumanEval and MBPP for 1.1 and 1.2, with and without references. Results take the model
-# folder's name, so a new TUNE_NAME or RAG_NAME is measured instead of reusing an older model's results.
+# Stage 6: HumanEval and MBPP for the 1.2 candidate, with and without references. Results take the
+# model folder's name, so a new RAG_NAME is measured instead of reusing an older model's results.
 results = found("eval/*.json")
 results = carry(results, "eval") if results else f"{WORK}/eval"
-for name, folder, baseline in [(TUNE_NAME, tuned, []), (RAG_NAME, rag, ["--baseline", f"{results}/{TUNE_NAME}.jsonl"])]:
-    if os.path.exists(f"{results}/{name}.json"):
-        continue
+if not os.path.exists(f"{results}/{RAG_NAME}.json"):
     if left() < EVAL_HOURS:
-        print(f"{left():.2f} hours left, too few to evaluate {name}. Run again to evaluate it.", flush=True)
+        print(f"{left():.2f} hours left, too few to evaluate {RAG_NAME}. Run again to evaluate it.", flush=True)
         sys.exit(0)
-    script("kaggle/evaluate.py", "--model", folder + "/transformer.pt", "--pack", pack,
-           "--out", results, "--name", name, *baseline)
+    script("kaggle/evaluate.py", "--model", rag + "/transformer.pt", "--pack", pack, "--out", results, "--name", RAG_NAME)
 print("Every stage has finished. Change RAG_NAME to start a new fine-tune with references.", flush=True)
