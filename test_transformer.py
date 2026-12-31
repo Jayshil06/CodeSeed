@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import torch
 
+from codeseed import assets
 from codeseed.assets import asset
 from codeseed.assistant import Session
 from codeseed.neural import Completion, Neural
@@ -19,6 +20,13 @@ from codeseed.transformer import EOS
 from test_cli import research_off
 
 ROOT = Path(__file__).resolve().parent
+
+
+def setUpModule():
+    # These tests drive the 1.x code model. CodeSeed 1.3, the default, is tested in test_chat.py.
+    pin = patch.object(assets, "selected", "codeseed-1.2")
+    pin.start()
+    unittest.addModuleCleanup(pin.stop)
 
 
 class _Net:
@@ -64,7 +72,6 @@ class GenerationRules(unittest.TestCase):
         self.assertFalse(similar.repeated)
 
     def test_each_model_has_its_own_thresholds(self):
-        from codeseed import assets
         from codeseed.neural import THRESHOLDS
 
         with patch("codeseed.neural.load_weights", return_value=(None, None)):
@@ -73,7 +80,8 @@ class GenerationRules(unittest.TestCase):
                 self.assertEqual((n.draft_nll, n.unsure_nll, n.ref_nll), THRESHOLDS["codeseed-1.2"])
                 # An explicit checkpoint, as the evaluation scripts load, keeps the defaults.
                 self.assertEqual(Neural("x.pt").draft_nll, THRESHOLDS["codeseed-1.1"][0])
-            self.assertEqual(Neural().draft_nll, THRESHOLDS[assets.DEFAULT][0])
+            with patch.object(assets, "selected", "codeseed-1.1"):
+                self.assertEqual(Neural().draft_nll, THRESHOLDS["codeseed-1.1"][0])
         # 1.2 is surer of its wrong answers, so its bars are lower.
         self.assertLess(THRESHOLDS["codeseed-1.2"][0], THRESHOLDS["codeseed-1.1"][0])
 

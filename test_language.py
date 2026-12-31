@@ -6,11 +6,20 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
+from codeseed import assets
 from codeseed.assistant import Session
 from codeseed.language import Language
 
 STUDENT = "make an student creat update delet api"
+
+
+def setUpModule():
+    # These tests drive the 1.x code model. CodeSeed 1.3, the default, is tested in test_chat.py.
+    pin = patch.object(assets, "selected", "codeseed-1.2")
+    pin.start()
+    unittest.addModuleCleanup(pin.stop)
 
 
 class LanguageTests(unittest.TestCase):

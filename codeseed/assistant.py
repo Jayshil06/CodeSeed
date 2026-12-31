@@ -266,6 +266,8 @@ class Session:
         return code
 
     def raw(self, prompt):
+        if not prompt.strip():
+            raise ValueError("Enter a nonempty request.")
         check_safety(prompt)
         with ui.working("Growing raw output"):
             engine = self.neural()

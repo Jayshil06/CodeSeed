@@ -4,8 +4,10 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from codeseed import __version__
+from codeseed import assets
 from codeseed.assets import asset
 from training.memory import EXCLUDE
 
@@ -17,7 +19,6 @@ class DistributionTests(unittest.TestCase):
         self.assertRegex(__version__, r"^\d+\.\d+\.\d+$")
 
     def test_models_are_pinned_to_published_commits(self):
-        from codeseed import assets
 
         for key, (_, _, revision) in assets.MODELS.items():
             with self.subTest(model=key):
@@ -30,7 +31,7 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(package["version"], __version__)
 
     def test_filtered_examples_have_provenance(self):
-        with asset("references.jsonl").open(encoding="utf8") as stream:
+        with patch.object(assets, "selected", "codeseed-1.2"), asset("references.jsonl").open(encoding="utf8") as stream:
             for n, line in enumerate(stream, 1):
                 row = json.loads(line)
                 if row["project"] == "CodeSeed":

@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-COMMIT = "codeseed-1.3"  # a branch, or a commit hash to repeat a run exactly
+COMMIT = "main"  # a branch, or a commit hash to repeat a run exactly
 CANDIDATES = ["Qwen/Qwen2.5-Coder-0.5B", "Qwen/Qwen3-0.6B-Base"]
 subprocess.run(["git", "clone", "-q", "https://github.com/Jayshil06/CodeSeed.git", "/tmp/src"], check=True)
 subprocess.run(["git", "-C", "/tmp/src", "checkout", "-q", COMMIT], check=True)

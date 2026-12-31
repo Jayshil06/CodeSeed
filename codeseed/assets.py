@@ -7,22 +7,24 @@ from pathlib import Path
 # Exact commits, so a new model upload never changes an installed CLI.
 REVISION = "3ccbe76288f668df4e31a998bca5e047c2dca21c"
 REVISION_1_2 = "b80bae7ed79ec00a7e1cd69a1982c977418c34bb"
+REVISION_1_3 = "9f671d9a1eaf62f1129d4a5f17638d908cd3ec57"
 # Models the CLI offers, by the name /model and --model take: display name, repository, commit.
 MODELS = {
     "codeseed-1.1": ("CodeSeed 1.1", "jayshil06/CodeSeed-1", REVISION),
     "codeseed-1.2": ("CodeSeed 1.2", "jayshil06/CodeSeed-1", REVISION_1_2),
+    "codeseed-1.3": ("CodeSeed 1.3", "jayshil06/CodeSeed-1.3", REVISION_1_3),
 }
-DEFAULT = "codeseed-1.2"
+DEFAULT = "codeseed-1.3"
 # Models trained with references in the prompt. CodeSeed 1.1 was not, so it answers without them.
-# CodeSeed 1.2 was. It is the default although it missed the gate in docs/training.md, because only it
-# can use what research finds in the official docs. /model codeseed-1.1 chooses the earlier model.
+# CodeSeed 1.2 was. CodeSeed 1.3, the default, chats instead and gets its examples through chat.py.
 REFERENCE_MODELS = {"codeseed-1.2"}
 # The download size of each model's files, for the question before the download.
-SIZES = {"codeseed-1.1": "245 MB", "codeseed-1.2": "380 MB"}
+SIZES = {"codeseed-1.1": "245 MB", "codeseed-1.2": "380 MB", "codeseed-1.3": "1.3 GB"}
 # One line on each model for the /model picker.
 ABOUT = {
     "codeseed-1.1": "Answers on its own",
     "codeseed-1.2": "Uses examples from its pack and the docs",
+    "codeseed-1.3": "Chats, explains and reads your files",
 }
 selected = DEFAULT
 # Why the model files are unavailable, set after a failed or declined download. Later requests then
@@ -42,7 +44,7 @@ EXTRA = {"codeseed-1.2": ("references.db",)}
 # Models in the standard Hugging Face layout, which chat and call tools (codeseed/chat.py). They need
 # only these files, and they share CodeSeed 1.2's reference pack.
 CHAT_FILES = ("config.json", "model.safetensors", "tokenizer.json")
-CHAT_MODELS = set()
+CHAT_MODELS = {"codeseed-1.3"}
 SHARED = {"references.db": ("jayshil06/CodeSeed-1", REVISION_1_2)}
 
 

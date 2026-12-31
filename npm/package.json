@@ -1,6 +1,6 @@
 {
   "name": "codeseed-cli",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "description": "CodeSeed: a small coding assistant for your terminal that runs on your own computer",
   "bin": {
     "codeseed": "bin/codeseed.js"

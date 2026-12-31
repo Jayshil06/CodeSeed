@@ -21,7 +21,7 @@ SESSION_HOURS = 11.5  # Kaggle stops sessions at 12 hours
 # without saving its output. 9.1 hours were left on 31 December; a later session continues the run.
 MAX_TRAIN_HOURS = 8.3
 EPOCHS = "0.9"  # 584 steps of about 49 s, about 8.1 hours with evaluations and saves, so it finishes in one session
-COMMIT = "codeseed-1.3"  # a branch, or a commit hash to repeat a run exactly
+COMMIT = "main"  # a branch, or a commit hash to repeat a run exactly
 BASE = "Qwen/Qwen3-0.6B-Base"
 NAME = "c13b"  # a new name starts a fresh fine-tune instead of resuming this one
 # One pass over a mix that fits a session: at about 47 s a step on 2 x T4, two passes over the first

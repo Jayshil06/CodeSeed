@@ -21,14 +21,22 @@ from codeseed.skills import check_code, check_safety, named
 def research_off(test):
     """Point CodeSeed's settings at a temporary folder with research off, so tests never ask or go online.
 
-    The test also starts with the default model, and the model it chooses is put back afterwards.
+    The test also starts with CodeSeed 1.2, the code model these tests drive, and the model it chooses is
+    put back afterwards. CodeSeed 1.3, the default, has its own tests in test_chat.py.
     """
     home = tempfile.TemporaryDirectory()
     test.addCleanup(home.cleanup)
     Path(home.name, "settings.json").write_text('{"research": false}', encoding="utf8")
-    for p in (patch.dict(os.environ, {"CODESEED_HOME": home.name}), patch.object(assets, "selected", assets.DEFAULT)):
+    for p in (patch.dict(os.environ, {"CODESEED_HOME": home.name}), patch.object(assets, "selected", "codeseed-1.2")):
         p.start()
         test.addCleanup(p.stop)
+
+
+def setUpModule():
+    # setUpClass builds 1.x's helper decoder before research_off pins CodeSeed 1.2 for each test.
+    pin = patch.object(assets, "selected", "codeseed-1.2")
+    pin.start()
+    unittest.addModuleCleanup(pin.stop)
 
 
 class CLITests(unittest.TestCase):
@@ -344,8 +352,9 @@ class CLITests(unittest.TestCase):
             with self.subTest(code=broken), self.assertRaisesRegex(ValueError, "Nothing was saved"):
                 check_code(broken, "C")
 
-    def test_codeseed_1_2_is_the_default_and_only_it_uses_its_pack(self):
-        self.assertEqual((assets.DEFAULT, assets.selected), ("codeseed-1.2", "codeseed-1.2"))
+    def test_codeseed_1_3_is_the_default_and_only_1_2_uses_its_pack(self):
+        self.assertEqual((assets.DEFAULT, assets.selected), ("codeseed-1.3", "codeseed-1.2"))
+        self.assertIn(assets.DEFAULT, assets.CHAT_MODELS)
         self.assertEqual(assets.REFERENCE_MODELS, {"codeseed-1.2"})
         self.assertIn("references.db", assets.names())
         with patch.object(assets, "ready", return_value=True):
@@ -543,7 +552,7 @@ class CLITests(unittest.TestCase):
                 with self.subTest(reply=reply):
                     code, out, err = self.run_main("implement binary search", **reply)
                     self.assertEqual(code, 1)
-                    self.assertIn("CodeSeed 1.2 was not installed", out)
+                    self.assertIn(f"{assets.MODELS[assets.DEFAULT][0]} was not installed", out)
                     self.assertIn("answer y, or run codeseed --yes", err)
             # Declining keeps the commands that don't need the model.
             code, out, _ = self.run_main("/read a.py", return_value="n")

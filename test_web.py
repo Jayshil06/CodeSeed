@@ -98,7 +98,7 @@ class Fake(unittest.TestCase):
             patch("socket.socket.connect", self.tripwire),
             patch("urllib.request.getproxies", return_value={}),
             patch.object(urllib.request.HTTPSHandler, "https_open", self.https_open),
-            patch.object(assets, "selected", assets.DEFAULT),
+            patch.object(assets, "selected", "codeseed-1.2"),
         ):
             p.start()
             self.addCleanup(p.stop)
@@ -377,7 +377,7 @@ class WebTests(Fake):
         # Typing "/model " offers the models with what each does, and completes to a short name.
         models = Suggest(COMMANDS, Mock(), self.session.model_options)
         found = list(models.get_completions(Document("/model "), None))
-        self.assertEqual([c.text for c in found], ["1.1", "1.2"])
+        self.assertEqual([c.text for c in found], ["1.1", "1.2", "1.3"])
         self.assertIn("CodeSeed 1.2", found[1].display_text)
         self.assertIn("Uses examples", found[1].display_meta_text)
         self.assertEqual([c.text for c in models.get_completions(Document("/model 1.1"), None)], ["1.1"])
@@ -568,7 +568,7 @@ class ResearchTests(Fake):
 
     def test_settings_command(self):
         listed = self.send("/settings")
-        for line in ("research  ask", "updates   on", "model     CodeSeed 1.2", "such as /settings research off"):
+        for line in ("research  ask", "updates   on", "model     CodeSeed 1.3", "such as /settings research off"):
             self.assertIn(line, listed)
         self.assertIn("Research is now on", self.send("/settings research on"))
         self.assertIs(research.enabled(), True)
@@ -673,6 +673,7 @@ class OfflineTests(unittest.TestCase):
             patch.object(references, "asset", return_value=rows),
             patch.dict(os.environ, {"CODESEED_HOME": str(root / "home")}),
             patch.object(tools, "pack_path", return_value=None),
+            patch.object(assets, "selected", "codeseed-1.2"),
             patch.object(Neural, "generate", return_value=Completion(code, True, 0.05, 9)),
             patch.object(Neural, "search", return_value=[]),
             redirect_stdout(io.StringIO()) as out,

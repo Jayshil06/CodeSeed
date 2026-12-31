@@ -175,6 +175,27 @@ rag3 beats or ties rag2 in 5 of 6 settings, solves 118 tasks in all against 110,
 - **Best of 3 sampled drafts.** Taking the surest draft that ends, parses and defines a function, when the greedy one doesn't, solved no more tasks for either model (1.2: 16 and 14, with and without the pack, as greedy). Choosing well would need the drafts' tests to run, which the CLI never does, so the CLI keeps greedy decoding.
 - **Docs research.** It found Python docs examples for 63 of the 170 tasks, nearly all covering 20 to 40% of the request. With 1.2 they gained 2 tasks and lost 2 at any coverage, so `research.MIN_COVERAGE` stays at 0.4. MBPP's small algorithm tasks rarely have a docs example, so this doesn't measure requests about libraries and APIs, which research is for.
 
+## CodeSeed 1.3: a fine-tuned Qwen3-0.6B-Base
+
+CodeSeed 1.3, the default from CLI 1.4.0, is not trained from scratch. It fine-tunes a small open base model so the CLI can hold a conversation in English, follow up and read project files with tools. The code is in `training/kaggle/v13/`, and the notebook is `jayshil06/codeseed-13-train`.
+
+- **Base model.** `bake.py` measured candidates on 2 × T4 with CodeSeed's harness. As bare base models, Qwen3-0.6B-Base solved 47 of 164 HumanEval and 117 of 257 MBPP tasks, Qwen2.5-Coder-0.5B 46 and 123, and Qwen3 wrote clearly better English (loss 1.586 against 1.721 on held-out OpenAssistant answers), so Qwen3-0.6B-Base was chosen. Its Apache-2.0 license allows a modified release; the model repo ships its LICENSE and a NOTICE.
+- **TPU.** Every TPU request from the Kaggle CLI (script, script with `--accelerator TpuV5E8`, notebook) ran on a 4-CPU machine without a TPU, so training uses the T4s.
+- **Data.** `data.py` built 72,147 conversations in the format of `codeseed/chat.py`: 34,241 code requests (CodeSeed 1.2's tune3 set decoded), 15,699 English conversations from oasst2, 15,079 tool-use traces over the mined functions, 5,751 requests with reference examples (rag3), 1,284 refusals, 66 identity answers and 27 docs lookups.
+- **Training.** `train.py` packs the conversations into rows of 2,048 tokens, learns only the assistant's words, and fine-tunes every weight with DDP on 2 × T4: 8-bit AdamW, float16 autocast, learning rate 2e-5 with 50 warmup steps, 32 rows a step, and a chunked loss so a full row fits in a T4's memory. 0.9 of a pass, 584 steps, took 8.1 hours in one session (version 9, 31 December 2026). The held-out loss was 0.795 at step 200, 0.777 at step 400 and 0.771 at the end. Two earlier runs failed at step 61 because the loss sum overwrote the step count, so the ranks left the loop at different steps; `smoke.py` now runs the loop on two CPU processes with a tiny model.
+- **Evaluation.** `evaluate13.py` runs on a free Kaggle CPU session, in the chat format with the CLI's system prompt.
+
+| Benchmark | CodeSeed 1.2 | CodeSeed 1.3 |
+| --- | --- | --- |
+| HumanEval (164), no references | 14 | 55 |
+| HumanEval, with the pack | 15 | 59 |
+| MBPP (257), no references | 22 | 122 |
+| MBPP, with the pack | 28 | 110 |
+
+It called the right tool with the right arguments in 189 of 192 held-out tool conversations, and with the CLI's safety rules off it refused 11 of 12 harmful requests and 1 of 10 harmless ones. The pack helps on HumanEval but costs 12 MBPP tasks, so references are worth measuring again in the next run.
+
+In the CLI on a 6-core laptop, it answered in 5 to 35 seconds and used about 40% of the CPU in total, never more than 70%. That check found a bug the benchmarks missed: transformers 5 saves the RoPE base inside `rope_parameters`, and the CLI's engine read only the old top-level `rope_theta`, so it ran the model with a base of 10,000 instead of 1,000,000 and the answers came out garbled. `codeseed/qwen.py` now reads both. Its weakest skill is fixing bugs in existing code: asked to `/fix` an `add` that subtracts, it only added comments.
+
 ## Publish a new model
 
 Log in with `hf auth login`, then upload the files you changed.

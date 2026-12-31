@@ -30,7 +30,7 @@ datasets:
 
 CodeSeed 1.1 is a small coding model for the [CodeSeed](https://github.com/Jayshil06/CodeSeed) terminal assistant. It writes short Python code, has experimental support for 10 more programming languages, and runs on an ordinary CPU.
 
-This repository also holds [CodeSeed 1.2](#codeseed-12-the-default), the CLI's default model since CodeSeed 1.3.0. It writes from similar examples it finds in a local reference pack.
+This repository also holds [CodeSeed 1.2](#codeseed-12), which writes from similar examples it finds in a local reference pack. It was the CLI's default from CodeSeed 1.3.0; from CLI 1.4.0 the default is [CodeSeed 1.3](https://huggingface.co/jayshil06/CodeSeed-1.3), a chat model in its own repository. Both models here stay available with `/model`.
 
 ## Languages
 
@@ -113,9 +113,9 @@ The CLI also declines harmful requests before the model sees them; that check st
 
 On the same laptop CPU: a median of 1.75 s per HumanEval answer (90% within 3.9 s), and about 1 GB of memory while CodeSeed runs.
 
-## CodeSeed 1.2 (the default)
+## CodeSeed 1.2
 
-CodeSeed 1.2 is CodeSeed 1.1 fine-tuned to write from references: up to two similar examples that the CLI finds in a local reference pack and puts before the request. It is the default model of the CLI from version 1.3.0 on. `/model 1.1` or `codeseed --model codeseed-1.1` chooses CodeSeed 1.1, which answers without references. With its pack, 1.2 downloads up to 380 MB. When it isn't confident, the CLI can also look up examples in the official Python, Rust and Go docs, after the user agrees, and give them to 1.2 the same way.
+CodeSeed 1.2 is CodeSeed 1.1 fine-tuned to write from references: up to two similar examples that the CLI finds in a local reference pack and puts before the request. It was the default model of the CLI from version 1.3.0 until 1.4.0, which made CodeSeed 1.3 the default. `/model 1.1` or `codeseed --model codeseed-1.1` chooses CodeSeed 1.1, which answers without references. With its pack, 1.2 downloads up to 380 MB. When it isn't confident, the CLI can also look up examples in the official Python, Rust and Go docs, after the user agrees, and give them to 1.2 the same way.
 
 **The reference pack**, `references.db` (135 MB), holds 149,217 Python examples, each with its source, license and link. The CLI searches it on your computer with SQLite. It never goes online for it, and it never runs the code. The pack is not covered by this repository's MIT License: each row keeps its own license, and [references-NOTICE.md](references-NOTICE.md) gives the attributions.
 
