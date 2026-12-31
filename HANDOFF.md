@@ -32,8 +32,8 @@ Written 31 December 2026 for the next agent. Delete this file before merging `co
 
 ## Running now
 
-Kaggle notebook `jayshil06/codeseed-13-train`, **version 6**, on GPU (T4 x2), fine-tune `NAME = "c13b"` on data `v13data-b`:
-- **What it does:** about 650 steps (one pass over 20,786 rows of 2,048 tokens), about 49 seconds a step, so about 8.8 hours. It was pushed at about 14:20 IST, so training should end about 23:10 IST.
+Kaggle notebook `jayshil06/codeseed-13-train`, **version 8**, on GPU (T4 x2), fine-tune `NAME = "c13b"` on data `v13data-b`:
+- **What it does:** 0.9 of a pass (`EPOCHS = "0.9"`), so 584 steps of about 49 seconds, about 8.1 hours with evaluations and checkpoints. It was pushed at 15:31 IST on 31 December, so training should end about 23:45 IST. `MAX_TRAIN_HOURS = 8.3` makes it stop and save before the week's GPU quota (9.1 hours left) runs out. If it stops early, push it again after the quota refresh on 2 January at 05:30 IST, and it resumes from `c13b/latest.pt`.
 - **GPU sessions only train.** When the model is saved, the session prints `Trained. Run again without a GPU to measure it` and stops.
 - **Evaluation runs on a free CPU session:** push the notebook with GPU switched off for that push only, then restore the file (`git checkout`):
   ```bash
@@ -42,8 +42,7 @@ Kaggle notebook `jayshil06/codeseed-13-train`, **version 6**, on GPU (T4 x2), fi
   git checkout -- training/kaggle/v13/notebook/kernel-metadata.json
   ```
   On a CPU, evaluation takes about 5 to 7 hours (0.6B in float32 at about 7 tokens a second).
-- **Version 5 crashed at step 60.** Each GPU process decided by its own clock when the 40-minute checkpoint was due, so one waited at a barrier while the other ran the next step, and NCCL's 10-minute watchdog ended the run. Fixed in `7c3928a`: rank 0 decides and broadcasts. Kaggle passes on no output from a failed session, so version 6 started again from step 0.
-- **GPU quota:** 10.2 hours were left for the week, enough for training only; it refreshes on 2 January at 05:30 IST.
+- **Versions 5 and 6 failed at step 61.** In `train.py`, `total, n = net(x, y)` overwrote `total`, the number of steps, with a row's loss sum. So rank 0 left the loop when its last row's loss sum fell below the step, saved a "final" model, and waited at a barrier while rank 1 trained on, until NCCL's 10-minute watchdog ended the run. The schedule's learning rate was wrong too. Fixed in `498c2a1`. `training/kaggle/v13/smoke.py` now runs the loop on two CPU processes with a tiny model (`jayshil06/codeseed-13-smoke`, a free CPU session), and it passed: every step, evaluations, checkpoints, a stop on `--hours` with a resume, and the final save. Run it again after changing `train.py`. Earlier, rank 0 also started deciding when to save or stop (`7c3928a`); that wasn't the cause, but it is still right.
 
 ### Check it
 
