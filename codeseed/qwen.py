@@ -132,7 +132,9 @@ class Qwen(nn.Module):
         if not c.get("tie_word_embeddings", True):
             self.lm_head = nn.Linear(c["hidden_size"], c["vocab_size"], bias=False)
         dim = c.get("head_dim") or c["hidden_size"] // c["num_attention_heads"]
-        self.register_buffer("inv_freq", 1.0 / c.get("rope_theta", 10000.0) ** (torch.arange(0, dim, 2).float() / dim), persistent=False)
+        # transformers 5 saves the RoPE base under rope_parameters, older versions at the top level.
+        theta = c.get("rope_theta") or c.get("rope_parameters", {}).get("rope_theta", 10000.0)
+        self.register_buffer("inv_freq", 1.0 / theta ** (torch.arange(0, dim, 2).float() / dim), persistent=False)
 
     def forward(self, ids, cache=None):
         """Logits for every new token, and the updated cache of keys and values."""

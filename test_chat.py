@@ -69,6 +69,13 @@ class EngineTests(unittest.TestCase):
             loaded = read_safetensors(Path(folder, "model.safetensors"))
             self.assertEqual(loaded["model.embed_tokens.weight"].dtype, torch.float32)
 
+    def test_rope_base_is_read_from_either_config_format(self):
+        old = dict(tiny("qwen3"), rope_theta=1e6)
+        new = {k: v for k, v in old.items() if k != "rope_theta"}
+        new["rope_parameters"] = {"rope_theta": 1e6, "rope_type": "default"}  # as transformers 5 saves it
+        self.assertTrue(torch.equal(Qwen(old).inv_freq, Qwen(new).inv_freq))
+        self.assertFalse(torch.equal(Qwen(new).inv_freq, Qwen(tiny("qwen3")).inv_freq))
+
     def test_cached_decoding_matches_one_full_pass(self):
         for kind in ("qwen2", "qwen3"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as folder:
