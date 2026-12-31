@@ -2,7 +2,7 @@
 
 A session reads its own previous output and CodeSeed 1.2's token files from codeseed-1-train
 (kernel_sources). A session without a GPU builds the data and stops; GPU sessions train and measure.
-  1. data.py writes v13data/{train,val}.jsonl, and train.py pack tokenizes them for BASE.
+  1. data.py writes DATA/{train,val}.jsonl, and train.py pack tokenizes them for BASE.
   2. train.py fine-tunes BASE into NAME/, resuming NAME/latest.pt. NAME/model is the finished model.
   3. evaluate13.py measures NAME/model into eval13/NAME.json.
 """
@@ -19,7 +19,11 @@ SESSION_HOURS = 11.5  # Kaggle stops sessions at 12 hours
 EVAL_HOURS = 1.5  # the most evaluate13.py should take
 COMMIT = "codeseed-1.3"  # a branch, or a commit hash to repeat a run exactly
 BASE = "Qwen/Qwen3-0.6B-Base"
-NAME = "c13a"  # a new name starts a fresh fine-tune instead of resuming this one
+NAME = "c13b"  # a new name starts a fresh fine-tune instead of resuming this one
+# One pass over a mix that fits a session: at about 47 s a step on 2 x T4, two passes over the first
+# mix (60,000 code pairs and 25,000 requests with references) would have taken about 27 hours.
+DATA = "v13data-b"  # a new name builds the data again
+MIX = ["--pairs", "30000", "--rag", "10000", "--english-copies", "3"]
 PACK = ("jayshil06/CodeSeed-1", "b80bae7ed79ec00a7e1cd69a1982c977418c34bb")  # CodeSeed 1.2's reference pack
 WORK = "/kaggle/working"
 
@@ -53,12 +57,12 @@ try:
 except importlib.metadata.PackageNotFoundError:
     run("-m", "pip", "install", "-q", "bitsandbytes")
 
-data = found("v13data/train-labels.npy")
+data = found(f"{DATA}/train-labels.npy")
 if data:
-    data = carry(data, "v13data")
+    data = carry(data, DATA)
 else:
-    data = f"{WORK}/v13data"
-    run(f"{V13}/data.py", "--data", found("data/tune3.bin"), "--out", data, "--base", BASE.split("/")[-1])
+    data = f"{WORK}/{DATA}"
+    run(f"{V13}/data.py", "--data", found("data/tune3.bin"), "--out", data, "--base", BASE.split("/")[-1], *MIX)
     run(f"{V13}/train.py", "pack", "--base", BASE, "--data", data)
 if not shutil.which("nvidia-smi"):
     print("This session has no GPU, so it stops after the data. Run again with a GPU.", flush=True)
@@ -72,7 +76,7 @@ else:
         carry(previous, NAME)
     hours = left() - EVAL_HOURS - 0.3
     subprocess.run(["torchrun", "--nproc_per_node", "2", f"{V13}/train.py", "train", "--base", BASE, "--data", data,
-                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}"], check=True,
+                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}", "--epochs", "1"], check=True,
                    env={**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
     if not os.path.exists(f"{model}/model.safetensors"):
         print("The session ended before training finished. Run again to continue.", flush=True)
