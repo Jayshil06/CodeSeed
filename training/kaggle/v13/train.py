@@ -24,6 +24,8 @@ from pathlib import Path
 import numpy as np
 import torch
 import torch.distributed as dist
+from torch.nn import functional as F
+from torch.utils.checkpoint import checkpoint
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from codeseed import chat  # noqa: E402
@@ -70,6 +72,31 @@ def do_pack(args):
         print(json.dumps(dict(split=name, rows=len(ids), tokens=int(ids.size), learned=learned)), flush=True)
 
 
+class Loss(torch.nn.Module):
+    """The summed loss over a row's learned tokens, and their count. Logits for a 151,936-token vocabulary
+    would need about 3 GB for a 2,048-token row, more than a T4 has left, so only the learned positions
+    are scored, in chunks that are recomputed during the backward pass instead of stored."""
+
+    CHUNK = 1024
+
+    def __init__(self, model):
+        super().__init__()
+        self.model = model
+
+    def forward(self, x, y):
+        hidden = self.model.model(input_ids=x).last_hidden_state[:, :-1]
+        keep = y[:, 1:] != -100
+        h, t = hidden[keep], y[:, 1:][keep]
+        head = self.model.get_output_embeddings().weight
+
+        def chunk(a, b):
+            return F.cross_entropy(F.linear(a, head).float(), b, reduction="sum")
+
+        total = sum(checkpoint(chunk, h[i : i + self.CHUNK], t[i : i + self.CHUNK], use_reentrant=False)
+                    for i in range(0, len(t), self.CHUNK))
+        return total, len(t)
+
+
 def schedule(step, args, total):
     if step < args.warmup:
         return args.lr * (step + 1) / args.warmup
@@ -103,7 +130,7 @@ def do_train(args):
         opt.load_state_dict(state["optimizer"])
         scaler.load_state_dict(state["scaler"])
         step = state["step"]
-    net = torch.nn.parallel.DistributedDataParallel(model, device_ids=[rank], gradient_as_bucket_view=True)
+    net = torch.nn.parallel.DistributedDataParallel(Loss(model), device_ids=[rank], gradient_as_bucket_view=True)
     began = saved = time.monotonic()
     if master:
         out.mkdir(parents=True, exist_ok=True)
@@ -126,8 +153,8 @@ def do_train(args):
             for i in range(rank, len(val_ids), world):
                 x = torch.from_numpy(val_ids[i : i + 1].astype(np.int64)).cuda()
                 y = torch.from_numpy(val_labels[i : i + 1].astype(np.int64)).cuda()
-                n = int((y[:, 1:] != -100).sum())
-                loss += torch.tensor([net(input_ids=x, labels=y).loss.float().item() * n, n], device="cuda")
+                total, n = net(x, y)
+                loss += torch.tensor([float(total), n], device="cuda")
         dist.all_reduce(loss)
         net.train()
         return (loss[0] / loss[1]).item()
@@ -150,7 +177,8 @@ def do_train(args):
             y = torch.from_numpy(labels[i : i + 1].astype(np.int64)).cuda()
             sync = net.no_sync() if j < len(mine) - 1 else contextlib.nullcontext()  # gradients sync on the last row
             with sync, torch.autocast("cuda", dtype=torch.float16):
-                loss = net(input_ids=x, labels=y).loss / len(mine)
+                total, n = net(x, y)
+                loss = total / max(1, n) / len(mine)
             scaler.scale(loss).backward()
             total_loss += loss.item()
         scaler.unscale_(opt)
