@@ -47,6 +47,11 @@ def encode(messages, encode_text, plain=lambda text: text, prompt=True):
     return ids, learn
 
 
+def tool_call(name, args):
+    """An assistant message that calls one tool, as SYSTEM shows and calls() reads."""
+    return f"<tool_call>\n{json.dumps({'name': name, 'arguments': args})}\n</tool_call>"
+
+
 def with_references(request, refs):
     """A request with examples from the reference pack, as the model saw them in training."""
     if not refs:

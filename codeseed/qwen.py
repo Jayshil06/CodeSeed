@@ -137,6 +137,24 @@ class Qwen(nn.Module):
         return F.linear(self.norm(x), head), states
 
 
+class Text:
+    """The tokenizer, shared by the CLI and training/kaggle/v13, so both read text the same way."""
+
+    def __init__(self, tokenizer):
+        self.tok = Tokenizer.from_file(str(tokenizer))
+        self.special = {t.content for t in self.tok.get_added_tokens_decoder().values()}
+
+    def plain(self, text):
+        """Untrusted text, such as a request, a file or a tool result, with control tokens broken apart,
+        so it can't end a message or fake a tool call."""
+        for token in self.special:
+            text = text.replace(token, token[0] + " " + token[1:])
+        return text
+
+    def encode(self, text):
+        return self.tok.encode(text, add_special_tokens=False).ids
+
+
 class Engine:
     """Runs a conversation, keeping the cache of the tokens it has already read between turns."""
 
@@ -148,21 +166,11 @@ class Engine:
         if c.get("tie_word_embeddings", True):
             state.pop("lm_head.weight", None)
         self.net.load_state_dict(state)
-        self.tok = Tokenizer.from_file(str(tokenizer))
-        self.special = {t.content for t in self.tok.get_added_tokens_decoder().values()}
+        self.text = Text(tokenizer)
+        self.tok, self.plain, self.encode = self.text.tok, self.text.plain, self.text.encode
         self.stops = {self.tok.token_to_id(t) for t in ("<|im_end|>", "<|endoftext|>")} - {None}
         self.context = min(c.get("max_position_embeddings", 4096), 8192)
         self.ids, self.cache = [], None
-
-    def plain(self, text):
-        """Untrusted text, such as a request, a file or a tool result, with control tokens broken apart,
-        so it can't end a message or fake a tool call."""
-        for token in self.special:
-            text = text.replace(token, token[0] + " " + token[1:])
-        return text
-
-    def encode(self, text):
-        return self.tok.encode(text, add_special_tokens=False).ids
 
     @torch.inference_mode()
     def generate(self, ids, limit=512, shown=None):
