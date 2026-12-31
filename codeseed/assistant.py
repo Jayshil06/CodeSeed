@@ -248,7 +248,7 @@ class Session:
             ui.paint(("dim", f"› {describe(name, args)}"))
 
         if ui.terminal():
-            ui.paint(("leaf", ui.ICON))
+            write(ui.ICON + " ")  # the answer follows on the same line
         try:
             text, out = talk.ask(with_references(request, refs), write, step)
         finally:

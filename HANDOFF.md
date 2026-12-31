@@ -87,6 +87,8 @@ with mock.patch.dict(assets.MODELS, {"codeseed-1.3": ("CodeSeed 1.3", "x", "y")}
         print(">>>", line); s.route(line)
 ```
 
+To test the real terminal (prompt, streaming, tool lines, Ctrl+C), drive `codeseed` in a pseudo-console with pywinpty and pyte, installed with `pip install --target <folder>` so CodeSeed's venv stays clean. Spawn with `backend=winpty.Backend.WinPTY`: the default ConPTY backend doesn't turn `\x03` into a real Ctrl+C. On 31 December this passed with the untrained base model and a scripted model: the picker, a `read_file` call, `/clear`, `/fix` with its diff, and Ctrl+C mid-answer followed by a working follow-up.
+
 If it doesn't meet the bar, don't release. Record the results in `docs/training.md`, tell the user, and suggest a next run: a second pass with `NAME = "c13c"`, which continues from `c13b/model` with a new `--base`, or more English data.
 
 ## Release
