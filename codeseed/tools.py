@@ -330,7 +330,7 @@ def pack_path():
     """The reference pack in the package folder or the download cache, or None. Never downloads."""
     if path := assets.local(PACK):
         return Path(str(path))
-    _, repo, revision = assets.MODELS[assets.selected]
+    repo, revision = assets.source(PACK)
     cached = assets.hub().try_to_load_from_cache(repo, PACK, revision=revision)
     return Path(cached) if isinstance(cached, str) else None
 

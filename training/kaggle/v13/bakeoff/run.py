@@ -15,5 +15,5 @@ V13 = "/tmp/src/training/kaggle/v13"
 runs = [subprocess.Popen([sys.executable, f"{V13}/bake.py", "--model", m, "--out", "/kaggle/working/bakeoff"],
                          env={**os.environ, "CUDA_VISIBLE_DEVICES": str(i)}) for i, m in enumerate(CANDIDATES)]
 print("bake.py exit codes:", [r.wait() for r in runs], flush=True)
-subprocess.run([sys.executable, f"{V13}/speed.py", "--device", "gpu", "--seq", "1024", "--batch", "4"],
+subprocess.run([sys.executable, f"{V13}/speed.py", "--seq", "1024", "--batch", "4"],
                env={**os.environ, "CUDA_VISIBLE_DEVICES": "0"})

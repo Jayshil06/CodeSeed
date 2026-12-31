@@ -39,11 +39,23 @@ NAMES = (
 )
 # Files only some models publish, such as the reference pack of a model trained to use references.
 EXTRA = {"codeseed-1.2": ("references.db",)}
+# Models in the standard Hugging Face layout, which chat and call tools (codeseed/chat.py). They need
+# only these files, and they share CodeSeed 1.2's reference pack.
+CHAT_FILES = ("config.json", "model.safetensors", "tokenizer.json")
+CHAT_MODELS = set()
+SHARED = {"references.db": ("jayshil06/CodeSeed-1", REVISION_1_2)}
 
 
 def names(key=None):
     """A model's files, by default the selected model's."""
-    return NAMES + EXTRA.get(key or selected, ())
+    key = key or selected
+    return CHAT_FILES + ("references.db",) if key in CHAT_MODELS else NAMES + EXTRA.get(key, ())
+
+
+def source(name, key=None):
+    """The (repository, commit) a model's file comes from."""
+    key = key or selected
+    return SHARED[name] if key in CHAT_MODELS and name in SHARED else MODELS[key][1:]
 
 
 def local(name):
@@ -74,18 +86,19 @@ def ready(key=None):
     key = key or selected
     if all(map(local, names(key))):
         return True
-    cached = hub().try_to_load_from_cache
-    _, repo, revision = MODELS[key]
-    return all(
-        local(name) or isinstance(cached(repo, name, revision=revision), str) for name in names(key)
-    )
+
+    def cached(name):
+        repo, revision = source(name, key)
+        return isinstance(hub().try_to_load_from_cache(repo, name, revision=revision), str)
+
+    return all(local(name) or cached(name) for name in names(key))
 
 
 def asset(name):
     if path := local(name):
         return path
     fetch = hub().hf_hub_download
-    _, repo, revision = MODELS[selected]
+    repo, revision = source(name)
     try:
         # Files cached for an exact commit are returned without using the network.
         return Path(fetch(repo, name, revision=revision, token=False, local_files_only=bool(offline)))

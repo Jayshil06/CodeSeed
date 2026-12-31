@@ -4,6 +4,7 @@ import difflib
 import re
 import shlex
 import signal
+import sqlite3
 import sys
 import threading
 from itertools import islice
@@ -91,6 +92,7 @@ class Session:
         "/replace": "replace",
         "/settings": "change_settings",
         "/sources": "show_sources",
+        "/clear": "clear",
     }
 
     def __init__(self, root, approve=confirm, interactive=True):
@@ -112,6 +114,7 @@ class Session:
         self._loading = threading.Lock()  # held while preload() builds the Transformer
         self._import_error = None  # why the preload couldn't import PyTorch, if it couldn't
         self.unanswered = ""  # a request the model couldn't answer, which an example can complete
+        self.talk = None  # CodeSeed 1.3's conversation, built on first use
 
     def forget(self):
         """Drop the previous answer, file focus and API draft, so a follow-up can't use them."""
@@ -141,8 +144,9 @@ class Session:
                     # Importing PyTorch again after a failed import raises confusing errors, so keep this one.
                     self._import_error = exc
                     return
-                self.generator = self.generator or Neural()
-                index()  # the example index that Python answers search, about 2 s to build
+                self.generator = self.generator or self.build()
+                if not self.chatting:
+                    index()  # the example index that Python answers search, about 2 s to build
             except Exception:
                 pass  # the first request that needs the model loads it again and says what failed
             finally:
@@ -175,13 +179,97 @@ class Session:
                 signal.signal(signal.SIGINT, previous)
             if pressed:
                 raise KeyboardInterrupt
-            self.generator = Neural()
+            self.generator = self.build()
         return self.generator
+
+    @property
+    def chatting(self):
+        """Whether the selected model chats and calls tools, as CodeSeed 1.3 does."""
+        return assets.selected in assets.CHAT_MODELS
+
+    def build(self):
+        if self.chatting:
+            from .qwen import Engine
+
+            return Engine(*map(assets.asset, assets.CHAT_FILES))
+        from .neural import Neural
+
+        return Neural()
+
+    def conversation(self):
+        if self.talk is None:
+            from .chat import Conversation, Tools
+
+            self.talk = Conversation(self.neural(), Tools(self.ws, self.research_allowed))
+        return self.talk
+
+    def clear(self, rest=""):
+        if self.talk:
+            self.talk.clear()
+        self.forget()
+        say("Started a new conversation." if self.chatting else "Cleared the last answer.", "✓")
+
+    def quoted(self, name):
+        """A file's text in a fenced block for a request, refused when it is too long for the model."""
+        from .chat import MAX_RESULT
+
+        text = self.ws.read(name)
+        if len(text) > MAX_RESULT:
+            raise ValueError(f"{name} is too long for CodeSeed 1.3 to read at once. Ask about one function instead.")
+        return f"```{(language_of(name) or '').lower()}\n{text}\n```"
+
+    def converse(self, request, lang=None):
+        """CodeSeed 1.3's answer, streamed as it grows. Returns the last code block, or ""."""
+        from .chat import describe, with_references
+
+        check_safety(request)
+        refs = []
+        from . import tools
+
+        # Only the pack: CodeSeed 1.3 doesn't download CodeSeed 1.1's example index.
+        if answer.wants_code(request) and lang in (None, "Python") and (pack := tools.pack_path()):
+            try:
+                refs = [r for r in tools.search(pack, request, "Python", 8) if r.score >= answer.TAU][:2]
+            except (sqlite3.Error, ValueError):
+                pass  # a damaged pack: answer without examples
+        talk = self.conversation()
+        talk.tools.sources = []
+        line = {"open": False}
+
+        def write(text):
+            sys.stdout.write(ui.visible(text))
+            sys.stdout.flush()
+            line["open"] = not text.endswith("\n")
+
+        def step(name, args):
+            if line["open"]:
+                print()
+                line["open"] = False
+            ui.paint(("dim", f"› {describe(name, args)}"))
+
+        if ui.terminal():
+            ui.paint(("leaf", ui.ICON))
+        try:
+            text, out = talk.ask(with_references(request, refs), write, step)
+        finally:
+            if line["open"]:
+                print()
+        if out.repeated:
+            say("The answer started repeating itself, so I stopped it.")
+        blocks = re.findall(r"```[^\n]*\n(.*?)```", text, re.S)
+        code = blocks[-1].rstrip("\n") if blocks else ""
+        self.focus = ""
+        self.last_code = code or self.last_code
+        self.sources = refs + talk.tools.sources
+        if self.sources:
+            footer(self.sources, code)
+        return code
 
     def raw(self, prompt):
         check_safety(prompt)
         with ui.working("Growing raw output"):
-            result = self.neural().generate(prompt)
+            engine = self.neural()
+            result = engine.generate(engine.encode(engine.plain(prompt))) if self.chatting else engine.generate(prompt)
         self.forget()
         if result.text:
             ui.paint(*ui.code(result.text, named(prompt) or "Python"))
@@ -234,7 +322,7 @@ class Session:
                         say(f"Still using {assets.MODELS[before][0]}.", ui.ICON)
                         return
                 # The next request loads the newly selected model's files.
-                self.model = self.generator = self.language = None
+                self.model = self.generator = self.language = self.talk = None
             settings.put("model", assets.selected)  # new sessions start with it too
             say(f"Using {assets.MODELS[assets.selected][0]}.", "✓")
             return
@@ -404,6 +492,16 @@ class Session:
         if lang != (named(prompt) or "Python"):
             # The file name decides the language when the request names another or none.
             prompt += f" in {lang}"
+        if self.chatting:
+            ask = f"{prompt}\n\nWrite it as {lang} code for {name}, in one code block." if name else prompt
+            code = self.converse(ask, lang)
+            if name and code:
+                self.save(name, joined(before, code), before)
+            elif name:
+                say("No file was written.")
+            elif code and self.interactive:
+                ui.paint(("dim", "Use /save FILE to review a file change."))
+            return
         self.unsure = None
         with ui.working("Growing an answer"):
             note, code = self.respond(prompt, lang)
@@ -448,11 +546,23 @@ class Session:
         elif cmd == "/read":
             self.show(name, arg)
         elif cmd == "/explain":
-            say(explain(self.ws.read(name), name))
+            if self.chatting:
+                self.converse(f"Explain {name}.\n\n{self.quoted(name)}" if name else "Explain the code in your last answer.")
+            else:
+                say(explain(self.ws.read(name), name))
             self.focus = name
         else:
             before = self.ws.snapshot(name)
-            if cmd == "/fix":
+            if cmd == "/fix" and self.chatting:
+                if before is None:
+                    raise ValueError(f"I couldn't find {name}. Use /files to check its path.")
+                what = f": {arg}" if arg else ""
+                text = self.converse(f"Fix the bugs in {name}{what}. Answer with the whole corrected file in one "
+                                     f"code block.\n\n{self.quoted(name)}", language_of(name))
+                if not text:
+                    say("No file was written.")
+                    return
+            elif cmd == "/fix":
                 if before is None or not name.lower().endswith(".py"):
                     raise ValueError("Choose an existing Python file with /fix FILE [function].")
                 with ui.working("Looking for a repair"):
@@ -490,7 +600,9 @@ class Session:
         say(text)
         if self.interactive:
             say("\nUse /save notes.txt to preview a new file.")
-        if re.search(r"\b(fix|debug|repair)\b", question, re.I):
+        if self.chatting and re.search(r"\b(fix|debug|repair|explain)\b", question, re.I):
+            self.converse(f"{question.strip()}\n\nText from the image:\n{text}")
+        elif re.search(r"\b(fix|debug|repair)\b", question, re.I):
             try:
                 with ui.working("Looking for a repair"):
                     note, code = self.neural().propose("fix: " + text)
@@ -517,7 +629,7 @@ class Session:
         if self.raw_mode and not line.startswith("/"):
             self.raw(line)
             return
-        if low in (
+        if not self.chatting and low in (
             "why",
             "explain",
             "explain it",
@@ -533,7 +645,7 @@ class Session:
             else:
                 say("Read a file with /read FILE or ask me to generate code first.")
             return
-        if low in ("how do i run it", "how to run it", "how do i run this", "run it"):
+        if not self.chatting and low in ("how do i run it", "how to run it", "how do i run this", "run it"):
             if "FastAPI(" in self.last_code:
                 name = Path(self.focus or "main.py")
                 say(

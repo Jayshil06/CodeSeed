@@ -30,6 +30,7 @@ Create and edit
 Session
   /model [NAME]               Choose the model, such as /model 1.1
   /settings [NAME VALUE]      Change the model, research and update checks
+  /clear                      Start a new conversation with CodeSeed 1.3
   /examples                   Show requests to try
   /help                       Show this help
   /quit                       Close the session
