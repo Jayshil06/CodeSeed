@@ -18,6 +18,18 @@ from .neural import Completion, looped
 DTYPES = {"BF16": (np.int16, torch.bfloat16), "F16": (np.float16, None), "F32": (np.float32, None)}
 
 
+def stuck(tokens, longest=4, copies=24):
+    """Whether the output ends in one tiny stretch, such as a symbol and a space, repeated many times.
+    looped() lets stretches of four or fewer distinct tokens pass, because code repeats short runs."""
+    for period in range(1, longest + 1):
+        tail = tokens[-period:]
+        if len(tokens) >= period * copies and all(
+            tokens[len(tokens) - (i + 1) * period : len(tokens) - i * period] == tail for i in range(1, copies)
+        ):
+            return True
+    return False
+
+
 def read_safetensors(path):
     """Float32 tensors from a .safetensors file: an 8-byte header size, a JSON header, then raw data."""
     with open(path, "rb") as f:
@@ -197,7 +209,7 @@ class Engine:
                     if not new.endswith("\ufffd"):  # wait for the rest of a multi-byte character
                         shown(new[len(text) :])
                         text = new
-                if looped(generated):
+                if looped(generated) or stuck(generated):
                     repeated = True
                     break
                 logits, cache = self.net(torch.tensor([[token]]), cache)

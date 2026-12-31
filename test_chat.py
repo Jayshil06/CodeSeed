@@ -92,6 +92,14 @@ class EngineTests(unittest.TestCase):
             fresh = Engine(*(Path(folder, n) for n in assets.CHAT_FILES)).generate(ids + engine.encode(first.text)[:2], limit=6)
             self.assertEqual(again.text, fresh.text)
 
+    def test_a_tiny_stretch_repeated_many_times_stops_the_answer(self):
+        from codeseed.qwen import stuck
+
+        self.assertTrue(stuck([5, 9, 7] + [1, 2, 3] * 24))
+        self.assertFalse(stuck([1, 2, 3] * 23))  # not yet 24 copies
+        self.assertFalse(stuck(list(range(100))))  # ordinary output
+        self.assertFalse(stuck([0, 44] * 12))  # a short run of zeros in an array is fine
+
     def test_untrusted_text_cannot_carry_control_tokens(self):
         with tempfile.TemporaryDirectory() as folder:
             engine, _ = tiny_engine(folder)
