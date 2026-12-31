@@ -32,9 +32,18 @@ Written 31 December 2026 for the next agent. Delete this file before merging `co
 
 ## Running now
 
-Kaggle notebook `jayshil06/codeseed-13-train`, **version 5**, on GPU (T4 x2), fine-tune `NAME = "c13b"` on data `v13data-b`:
-- About 650 steps (one pass over 20,786 rows of 2,048 tokens), about 47 seconds a step, so about 8.5 hours. Started about 12:00 IST; training ends about 20:30 IST, then `evaluate13.py` runs for about 1.5 hours, ending about 22:00 IST.
-- GPU quota: 11.25 hours were left for the week when it started; the quota refreshes on 2 January at 05:30 IST.
+Kaggle notebook `jayshil06/codeseed-13-train`, **version 6**, on GPU (T4 x2), fine-tune `NAME = "c13b"` on data `v13data-b`:
+- **What it does:** about 650 steps (one pass over 20,786 rows of 2,048 tokens), about 49 seconds a step, so about 8.8 hours. It was pushed at about 14:20 IST, so training should end about 23:10 IST.
+- **GPU sessions only train.** When the model is saved, the session prints `Trained. Run again without a GPU to measure it` and stops.
+- **Evaluation runs on a free CPU session:** push the notebook with GPU switched off for that push only, then restore the file (`git checkout`):
+  ```bash
+  sed -i 's/"enable_gpu": true/"enable_gpu": false/; s/ "machine_shape": "NvidiaTeslaT4",//' training/kaggle/v13/notebook/kernel-metadata.json
+  kaggle kernels push -p training/kaggle/v13/notebook
+  git checkout -- training/kaggle/v13/notebook/kernel-metadata.json
+  ```
+  On a CPU, evaluation takes about 5 to 7 hours (0.6B in float32 at about 7 tokens a second).
+- **Version 5 crashed at step 60.** Each GPU process decided by its own clock when the 40-minute checkpoint was due, so one waited at a barrier while the other ran the next step, and NCCL's 10-minute watchdog ended the run. Fixed in `7c3928a`: rank 0 decides and broadcasts. Kaggle passes on no output from a failed session, so version 6 started again from step 0.
+- **GPU quota:** 10.2 hours were left for the week, enough for training only; it refreshes on 2 January at 05:30 IST.
 
 ### Check it
 
@@ -47,9 +56,9 @@ kaggle kernels logs jayshil06/codeseed-13-train | tail -20
 | --- | --- | --- |
 | `{"step": N, "loss": ...}` | Training | Wait |
 | `{"step": N, "val_loss": ...}` | Held-out loss, every 200 steps | Wait |
-| `{"stopped_at": N, ...}` then `The session ended before training finished. Run again to continue.` | Out of session time | `kaggle kernels push -p training/kaggle/v13/notebook` (after the quota refresh if it ran out). It resumes from `c13b/latest.pt` |
-| `{"finished": ".../c13b/model"}` | The model is saved | Wait for the evaluation |
-| `{"model": "c13b", "humaneval none": ...}` then `Every stage has finished.` | Done | Download and decide (below) |
+| `{"stopped_at": N, ...}` then `The session ended before training finished. Run again to continue.` | Out of session time | Push again with a GPU (after the quota refresh if it ran out). It resumes from `c13b/latest.pt` |
+| `Trained. Run again without a GPU to measure it` | The model is saved | Push a CPU session (above) |
+| `{"model": "c13b", "humaneval none": ...}` then `Every stage has finished.` | Measured | Download and decide (below) |
 | Status ERROR | Read the traceback | Fix on the branch, push the branch, push the notebook |
 
 Only push while no session runs. To stop a running session, the CLI has no command: use the Kaggle page, View Active Events, the session's menu, Stop Session.
