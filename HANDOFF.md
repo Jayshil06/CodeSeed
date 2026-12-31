@@ -32,8 +32,8 @@ Written 31 December 2026 for the next agent. Delete this file before merging `co
 
 ## Running now
 
-Kaggle notebook `jayshil06/codeseed-13-train`, **version 8**, on GPU (T4 x2), fine-tune `NAME = "c13b"` on data `v13data-b`:
-- **What it does:** 0.9 of a pass (`EPOCHS = "0.9"`), so 584 steps of about 49 seconds, about 8.1 hours with evaluations and checkpoints. It was pushed at 15:31 IST on 31 December, so training should end about 23:45 IST. `MAX_TRAIN_HOURS = 8.3` makes it stop and save before the week's GPU quota (9.1 hours left) runs out. If it stops early, push it again after the quota refresh on 2 January at 05:30 IST, and it resumes from `c13b/latest.pt`.
+Kaggle notebook `jayshil06/codeseed-13-train`, **version 9**, on GPU (T4 x2), fine-tune `NAME = "c13b"` on data `v13data-b`:
+- **What it does:** 0.9 of a pass (`EPOCHS = "0.9"`), so 584 steps of about 49 seconds, about 8.1 hours with evaluations and checkpoints. It was pushed at 15:37 IST on 31 December (version 8 was cancelled before it trained), so training should end about 23:50 IST. `MAX_TRAIN_HOURS = 8.3` makes it stop and save before the week's GPU quota (9.1 hours left) runs out. If it stops early, push it again after the quota refresh on 2 January at 05:30 IST, and it resumes from `c13b/latest.pt`.
 - **GPU sessions only train.** When the model is saved, the session prints `Trained. Run again without a GPU to measure it` and stops.
 - **Evaluation runs on a free CPU session:** push the notebook with GPU switched off for that push only, then restore the file (`git checkout`):
   ```bash
