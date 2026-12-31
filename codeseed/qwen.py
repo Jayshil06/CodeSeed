@@ -12,7 +12,7 @@ from tokenizers import Tokenizer
 from torch import nn
 from torch.nn import functional as F
 
-from .neural import Completion, looped
+from .neural import THREADS, Completion, looped
 
 # safetensors dtypes, read through numpy types of the same width
 DTYPES = {"BF16": (np.int16, torch.bfloat16), "F16": (np.float16, None), "F32": (np.float32, None)}
@@ -171,7 +171,7 @@ class Engine:
     """Runs a conversation, keeping the cache of the tokens it has already read between turns."""
 
     def __init__(self, config, weights, tokenizer):
-        torch.set_num_threads(min(4, torch.get_num_threads()))
+        torch.set_num_threads(THREADS)
         c = json.loads(open(config, encoding="utf8").read())
         self.net = Qwen(c).eval()
         state = {k.removeprefix("model."): v for k, v in read_safetensors(weights).items()}

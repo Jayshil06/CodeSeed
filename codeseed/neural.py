@@ -16,6 +16,9 @@ from .assets import asset
 from .safety import REFUSAL
 from .transformer import BOS, EOS, SEP, Transformer
 
+# At most 4 threads, leaving a core free so the computer stays responsive. Read once, before any engine sets it.
+THREADS = min(4, max(1, torch.get_num_threads() - 1))
+
 # Mean surprisal per generated token, by model: (first, unsure, references). Below the first value a Python
 # draft is shown as unverified, and up to the unsure value with a stronger warning. A draft written from
 # references is shown below the references value, and up to the unsure value with the warning. Measured on
@@ -90,7 +93,7 @@ class Neural:
     draft_nll, unsure_nll, ref_nll = THRESHOLDS["codeseed-1.1"]
 
     def __init__(self, checkpoint=None):
-        torch.set_num_threads(min(4, torch.get_num_threads()))
+        torch.set_num_threads(THREADS)
         self.net, self.tok = load_weights(checkpoint)
         self._index = None
         if checkpoint is None:  # the selected model's published files
