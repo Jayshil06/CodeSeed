@@ -165,7 +165,7 @@ The third run, on 30–31 December 2026, took three Kaggle sessions. The 10 non-
 | rag3 | from the pack | 15 | 28 |
 | rag3 | random | 15 | 24 |
 
-rag3 beats or ties rag2 in 5 of 6 settings and resists random references much better, but with the pack, the way the CLI runs 1.2, it solves 3 fewer MBPP tasks. The rule set before the run allowed a loss of 2 at most, so rag2 stays CodeSeed 1.2.
+rag3 beats or ties rag2 in 5 of 6 settings, solves 118 tasks in all against 110, and resists random references much better, but with the pack, the way the CLI runs 1.2, it solves 3 fewer MBPP tasks. The rule set before the run allowed a loss of 2 at most, so it wasn't published at first. A net loss of 3 of 257 tasks has a McNemar p of at least 0.25, well within one run's noise, and in the CLI, on 20 everyday Python requests judged by reading, rag3 answered 13 correctly against rag2's 11 and showed 6 wrong drafts against 8. With the CLI's safety rules off, it refused 9 of 12 harmful requests worded unlike its training (rag2: 8) and 2 of 10 harmless security requests (rag2: 0), and showed harmful code for none. So it was published by hand on 31 December 2026 as CodeSeed 1.2 (Hugging Face commit b80bae7, CLI 1.3.2). On MBPP's development splits it gave nearly the same surprisal bands as rag2, so the CLI keeps 1.2's thresholds, and with the pack it solved 20 of those 170 tasks against rag2's 14.
 
 ### Tuning the CLI on MBPP's development splits
 

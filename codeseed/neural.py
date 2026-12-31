@@ -22,9 +22,10 @@ from .transformer import BOS, EOS, SEP, Transformer
 # MBPP's sanitized prompt, validation and train splits (never the test split), so the score ranks drafts but
 # does not prove them correct.
 #   CodeSeed 1.1: below 0.12, 5 of 10 drafts passed their tests; from 0.12 to 0.20, 5 of 48; above, 3 of 98.
-#   CodeSeed 1.2, the rag2 run, measured again on the same 170 tasks with training/kaggle/dev-notebook:
-#   below 0.08, 1 of 2 passed; from 0.08 to 0.18, 7 of 52; above, 8 of 116.
-#   With references: below 0.12, 5 of 17; from 0.12 to 0.18, 6 of 35; above, 3 of 118.
+#   CodeSeed 1.2, the rag3 run, measured on the same 170 tasks with training/kaggle/dev-notebook:
+#   below 0.08, 0 of 1 passed; from 0.08 to 0.18, 8 of 53; above, 5 of 116.
+#   With references: below 0.12, 5 of 21; from 0.12 to 0.18, 7 of 41; above, 8 of 108.
+#   The rag2 run gave nearly the same bands (with references, below 0.12, 5 of 17; 0.12 to 0.18, 6 of 35).
 THRESHOLDS = {"codeseed-1.1": (0.12, 0.20, 0.12), "codeseed-1.2": (0.08, 0.18, 0.12)}
 DRAFT_NLL, UNSURE_NLL, _ = THRESHOLDS["codeseed-1.1"]
 

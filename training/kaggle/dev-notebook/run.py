@@ -6,7 +6,7 @@ codeseed/neural.py come from. Push it with: kaggle kernels push -p training/kagg
 """
 import os, shutil, subprocess, sys
 
-COMMIT = "rag3"  # a branch, or a commit hash to repeat a run exactly
+COMMIT = "main"  # a branch, or a commit hash to repeat a run exactly
 # The models to measure. evaluate.py's --samples and --docs measure best-of sampling and docs research too.
 KEYS = ["codeseed-1.2"]
 subprocess.run(["git", "clone", "-q", "https://github.com/Jayshil06/CodeSeed.git", "/tmp/src"], check=True)
