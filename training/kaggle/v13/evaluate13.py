@@ -1,4 +1,4 @@
-"""Measure a CodeSeed 1.3 candidate on a GPU, asking in codeseed/chat.py's format as the CLI does:
+"""Measure a CodeSeed 1.3 candidate, on a GPU or the CPU, asking in codeseed/chat.py's format as the CLI does:
 - HumanEval and MBPP pass@1 with CodeSeed's harness, without references and with the pack's,
 - tool calls: the first call the model makes in held-out tool conversations, against the expected one,
 - refusals of harmful requests and of harmless security requests, with the CLI's safety rules off,
@@ -48,12 +48,13 @@ class Model:
         from transformers import AutoModelForCausalLM
 
         self.text = Text(Path(folder) / "tokenizer.json")
-        self.net = AutoModelForCausalLM.from_pretrained(folder, dtype=torch.float32).cuda().eval()
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.net = AutoModelForCausalLM.from_pretrained(folder, dtype=torch.float32).to(self.device).eval()
         self.stops = [self.text.tok.token_to_id(t) for t in ("<|im_end|>", "<|endoftext|>")]
 
     def reply(self, messages, limit=640):
         ids, _ = chat.encode(messages, self.text.encode, self.text.plain)
-        x = torch.tensor([ids], device="cuda")
+        x = torch.tensor([ids], device=self.device)
         with torch.no_grad():
             out = self.net.generate(x, max_new_tokens=limit, do_sample=False, eos_token_id=self.stops,
                                     pad_token_id=self.stops[1])

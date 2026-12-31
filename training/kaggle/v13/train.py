@@ -140,6 +140,13 @@ def do_train(args):
         out.mkdir(parents=True, exist_ok=True)
         print(json.dumps(dict(rows=len(ids), seq=ids.shape[1], world=world, accum=args.accum, steps=total, start=step)), flush=True)
 
+    def agreed(flag):
+        """Rank 0's decision. Each rank has its own clock, so ranks that decided alone could save or stop
+        at different steps, wait on mismatched collectives and hang until NCCL's watchdog ends the run."""
+        t = torch.tensor([float(flag)], device="cuda")
+        dist.broadcast(t, 0)
+        return bool(t.item())
+
     def order(epoch):
         return np.random.default_rng(epoch).permutation(len(ids))
 
@@ -165,7 +172,7 @@ def do_train(args):
 
     net.train()
     while step < total:
-        if (time.monotonic() - began) / 3600 > args.hours:
+        if agreed((time.monotonic() - began) / 3600 > args.hours):
             save()
             if master:
                 print(json.dumps(dict(stopped_at=step, of=total, reason="session hours")), flush=True)
@@ -200,7 +207,7 @@ def do_train(args):
                 print(json.dumps(dict(step=step, val_loss=round(val, 4))), flush=True)
                 with open(out / "metrics.jsonl", "a", encoding="utf8") as f:
                     f.write(json.dumps(dict(step=step, train_loss=round(total_loss, 4), val_loss=round(val, 4))) + "\n")
-        if (time.monotonic() - saved) / 60 > args.save_minutes:
+        if agreed((time.monotonic() - saved) / 60 > args.save_minutes):
             save()
             saved = time.monotonic()
     if master:

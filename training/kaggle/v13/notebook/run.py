@@ -1,10 +1,11 @@
 """CodeSeed 1.3 on Kaggle: each stage runs once, and a later session continues where this one stopped.
 
 A session reads its own previous output and CodeSeed 1.2's token files from codeseed-1-train
-(kernel_sources). A session without a GPU builds the data and stops; GPU sessions train and measure.
+(kernel_sources). GPU sessions only train, so GPU hours go to training; sessions without a GPU build the
+data, and once the model is trained, measure it.
   1. data.py writes DATA/{train,val}.jsonl, and train.py pack tokenizes them for BASE.
   2. train.py fine-tunes BASE into NAME/, resuming NAME/latest.pt. NAME/model is the finished model.
-  3. evaluate13.py measures NAME/model into eval13/NAME.json.
+  3. evaluate13.py measures NAME/model into eval13/NAME.json, on the CPU of a session without a GPU.
 """
 import glob
 import importlib.metadata
@@ -16,7 +17,6 @@ import time
 
 START = time.time()
 SESSION_HOURS = 11.5  # Kaggle stops sessions at 12 hours
-EVAL_HOURS = 1.5  # the most evaluate13.py should take
 COMMIT = "codeseed-1.3"  # a branch, or a commit hash to repeat a run exactly
 BASE = "Qwen/Qwen3-0.6B-Base"
 NAME = "c13b"  # a new name starts a fresh fine-tune instead of resuming this one
@@ -64,17 +64,16 @@ else:
     data = f"{WORK}/{DATA}"
     run(f"{V13}/data.py", "--data", found("data/tune3.bin"), "--out", data, "--base", BASE.split("/")[-1], *MIX)
     run(f"{V13}/train.py", "pack", "--base", BASE, "--data", data)
-if not shutil.which("nvidia-smi"):
-    print("This session has no GPU, so it stops after the data. Run again with a GPU.", flush=True)
-    sys.exit(0)
-
 model = f"{WORK}/{NAME}/model"
 if done := found(f"{NAME}/model/model.safetensors"):
     carry(done, f"{NAME}/model")
+elif not shutil.which("nvidia-smi"):
+    print("This session has no GPU, so it stops after the data. Run again with a GPU to train.", flush=True)
+    sys.exit(0)
 else:
     if previous := found(f"{NAME}/latest.pt"):
         carry(previous, NAME)
-    hours = left() - EVAL_HOURS - 0.3
+    hours = left() - 0.3
     subprocess.run(["torchrun", "--nproc_per_node", "2", f"{V13}/train.py", "train", "--base", BASE, "--data", data,
                     "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}", "--epochs", "1"], check=True,
                    env={**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
@@ -82,6 +81,8 @@ else:
         print("The session ended before training finished. Run again to continue.", flush=True)
         sys.exit(0)
     os.remove(f"{WORK}/{NAME}/latest.pt")  # the finished model replaces it
+    print("Trained. Run again without a GPU to measure it, which takes no GPU hours.", flush=True)
+    sys.exit(0)
 if results := found(f"eval13/{NAME}.json"):
     carry(results, "eval13")
 else:
