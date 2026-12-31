@@ -1,6 +1,6 @@
 """Probe a Kaggle TPU session for CodeSeed 1.3: which hardware and libraries it has, and how fast speed.py
 fine-tunes Qwen3-0.6B-Base with PyTorch/XLA. Each test runs in its own process, so a failure can't hold
-the TPU. Push it with: kaggle kernels push -p training/kaggle/v13/tpu-probe --accelerator TpuV5E8
+the TPU. probe.ipynb runs it: kaggle kernels push -p training/kaggle/v13/tpu-probe --accelerator TpuV5E8
 """
 import glob
 import importlib.metadata
@@ -10,8 +10,9 @@ import subprocess
 import sys
 
 COMMIT = "codeseed-1.3"  # a branch, or a commit hash to repeat a run exactly
-subprocess.run(["git", "clone", "-q", "https://github.com/Jayshil06/CodeSeed.git", "/tmp/src"], check=True)
-subprocess.run(["git", "-C", "/tmp/src", "checkout", "-q", COMMIT], check=True)
+if not os.path.exists("/tmp/src"):  # probe.ipynb clones it first
+    subprocess.run(["git", "clone", "-q", "https://github.com/Jayshil06/CodeSeed.git", "/tmp/src"], check=True)
+    subprocess.run(["git", "-C", "/tmp/src", "checkout", "-q", COMMIT], check=True)
 
 
 def version(name):
