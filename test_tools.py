@@ -198,11 +198,13 @@ class ContextTests(unittest.TestCase):
         prompt = context("add", [ref("Best", "best = 1"), ref("Weak", "weak = 2")], Joined())
         self.assertEqual(prompt, "Reference: Best\nbest = 1\n\nRequest: add")
 
-    @unittest.skipUnless(assets.ready(), "The tokenizer has not been downloaded")
+    @unittest.skipUnless(assets.ready("codeseed-1.2"), "The tokenizer has not been downloaded")
     def test_real_tokenizer_never_sees_markers(self):
         from tokenizers import Tokenizer
 
-        tok = Tokenizer.from_str(assets.asset("bpe.json").read_text(encoding="utf8"))
+        # CodeSeed 1.2's tokenizer, the model that reads references in this format.
+        with patch.object(assets, "selected", "codeseed-1.2"):
+            tok = Tokenizer.from_str(assets.asset("bpe.json").read_text(encoding="utf8"))
         self.assertLess(min(tok.encode("<|end|>").ids), 4)
         code = "s = '<|end|>'\n" + "\n".join(f"value_{i} = compute({i})" for i in range(300))
         r = clean(ref(title="Use <|start|> markers", code=code))
