@@ -122,7 +122,7 @@ def do_train(args):
     labels = np.load(args.data / "train-labels.npy", mmap_mode="r")
     val_ids, val_labels = np.load(args.data / "val-ids.npy"), np.load(args.data / "val-labels.npy")
     per_step = world * args.accum
-    steps = args.epochs * len(ids) // per_step
+    steps = int(args.epochs * len(ids)) // per_step
     model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.float32).to(device)
     model.gradient_checkpointing_enable()
     model.config.use_cache = False
@@ -236,7 +236,7 @@ def main():
     p.add_argument("--data", type=Path, required=True, help="data.py's output folder")
     p.add_argument("--out", type=Path)
     p.add_argument("--seq", type=int, default=2048)
-    p.add_argument("--epochs", type=int, default=2)
+    p.add_argument("--epochs", type=float, default=2, help="passes over the data, such as 0.9")
     p.add_argument("--accum", type=int, default=16, help="rows per GPU in each step")
     p.add_argument("--lr", type=float, default=2e-5)
     p.add_argument("--warmup", type=int, default=50)

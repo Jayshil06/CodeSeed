@@ -20,6 +20,7 @@ SESSION_HOURS = 11.5  # Kaggle stops sessions at 12 hours
 # Training stops and saves by then, so a session never outlasts the week's GPU quota, which could end it
 # without saving its output. 9.1 hours were left on 31 December; a later session continues the run.
 MAX_TRAIN_HOURS = 8.3
+EPOCHS = "0.9"  # 584 steps of about 49 s, about 8.1 hours with evaluations and saves, so it finishes in one session
 COMMIT = "codeseed-1.3"  # a branch, or a commit hash to repeat a run exactly
 BASE = "Qwen/Qwen3-0.6B-Base"
 NAME = "c13b"  # a new name starts a fresh fine-tune instead of resuming this one
@@ -78,7 +79,7 @@ else:
         carry(previous, NAME)
     hours = min(left() - 0.3, MAX_TRAIN_HOURS)
     subprocess.run(["torchrun", "--nproc_per_node", "2", f"{V13}/train.py", "train", "--base", BASE, "--data", data,
-                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}", "--epochs", "1"], check=True,
+                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}", "--epochs", EPOCHS], check=True,
                    env={**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
     if not os.path.exists(f"{model}/model.safetensors"):
         print("The session ended before training finished. Run again to continue.", flush=True)
