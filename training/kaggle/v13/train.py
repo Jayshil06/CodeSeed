@@ -6,7 +6,8 @@
 Conversations are tokenized with codeseed/chat.py's encode() and the CLI's own tokenizer code, so the
 model trains on exactly what the CLI sends, then packed whole into rows of --seq tokens. The loss counts
 only the assistant's tokens. T4s have no bfloat16, so training keeps float32 weights and runs float16
-autocast with loss scaling, with gradient checkpointing. latest.pt is saved every --save-minutes and
+autocast with loss scaling. To fit a T4's 15 GB: gradient checkpointing, 8-bit AdamW (bitsandbytes),
+no cached float16 weights, and a loss over only the learned tokens, in chunks. latest.pt is saved every --save-minutes and
 resumed, so a fine-tune can span Kaggle sessions. A finished run writes OUT/model: config.json,
 model.safetensors in bfloat16 and the base model's tokenizer, the standard files the CLI reads.
 """
@@ -77,7 +78,7 @@ class Loss(torch.nn.Module):
     would need about 3 GB for a 2,048-token row, more than a T4 has left, so only the learned positions
     are scored, in chunks that are recomputed during the backward pass instead of stored."""
 
-    CHUNK = 1024
+    CHUNK = 256
 
     def __init__(self, model):
         super().__init__()
@@ -120,7 +121,10 @@ def do_train(args):
     model = AutoModelForCausalLM.from_pretrained(args.base, dtype=torch.float32).cuda()
     model.gradient_checkpointing_enable()
     model.config.use_cache = False
-    opt = torch.optim.AdamW(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.0, fused=True)
+    import bitsandbytes
+
+    # 8-bit states take 1.2 GB instead of the 4.8 GB of float32 ones, which don't fit beside the rest.
+    opt = bitsandbytes.optim.AdamW8bit(model.parameters(), lr=args.lr, betas=(0.9, 0.95), weight_decay=0.0)
     scaler = torch.amp.GradScaler()
     step = 0
     latest = out / "latest.pt"
@@ -149,7 +153,7 @@ def do_train(args):
     def evaluate():
         net.eval()
         loss = torch.zeros(2, device="cuda")
-        with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16):
+        with torch.no_grad(), torch.autocast("cuda", dtype=torch.float16, cache_enabled=False):
             for i in range(rank, len(val_ids), world):
                 x = torch.from_numpy(val_ids[i : i + 1].astype(np.int64)).cuda()
                 y = torch.from_numpy(val_labels[i : i + 1].astype(np.int64)).cuda()
@@ -176,7 +180,7 @@ def do_train(args):
             x = torch.from_numpy(ids[i : i + 1].astype(np.int64)).cuda()
             y = torch.from_numpy(labels[i : i + 1].astype(np.int64)).cuda()
             sync = net.no_sync() if j < len(mine) - 1 else contextlib.nullcontext()  # gradients sync on the last row
-            with sync, torch.autocast("cuda", dtype=torch.float16):
+            with sync, torch.autocast("cuda", dtype=torch.float16, cache_enabled=False):
                 total, n = net(x, y)
                 loss = total / max(1, n) / len(mine)
             scaler.scale(loss).backward()

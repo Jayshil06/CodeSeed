@@ -48,6 +48,10 @@ subprocess.run(["git", "-C", "/tmp/src", "checkout", "-q", COMMIT], check=True)
 V13 = "/tmp/src/training/kaggle/v13"
 if tuple(map(int, importlib.metadata.version("transformers").split(".")[:2])) < (4, 51):  # Qwen3 needs 4.51
     run("-m", "pip", "install", "-q", "-U", "transformers>=4.51")
+try:
+    importlib.metadata.version("bitsandbytes")  # train.py's 8-bit AdamW
+except importlib.metadata.PackageNotFoundError:
+    run("-m", "pip", "install", "-q", "bitsandbytes")
 
 data = found("v13data/train-labels.npy")
 if data:
@@ -68,7 +72,8 @@ else:
         carry(previous, NAME)
     hours = left() - EVAL_HOURS - 0.3
     subprocess.run(["torchrun", "--nproc_per_node", "2", f"{V13}/train.py", "train", "--base", BASE, "--data", data,
-                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}"], check=True)
+                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}"], check=True,
+                   env={**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
     if not os.path.exists(f"{model}/model.safetensors"):
         print("The session ended before training finished. Run again to continue.", flush=True)
         sys.exit(0)
