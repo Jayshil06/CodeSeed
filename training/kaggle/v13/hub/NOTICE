@@ -1,0 +1,11 @@
+CodeSeed 1.3
+Copyright 2026 Jayshil06 (https://github.com/Jayshil06/CodeSeed)
+
+This model is a modified version of Qwen3-0.6B-Base (https://huggingface.co/Qwen/Qwen3-0.6B-Base),
+Copyright 2024 Alibaba Cloud, licensed under the Apache License, Version 2.0. LICENSE is a copy of
+that license, which also covers these changes.
+
+Changes: all of the model's weights were fine-tuned by the CodeSeed project on English conversations,
+code requests, requests with reference examples, tool-use traces and refusals of harmful requests, as
+README.md describes. The tokenizer files are Qwen3-0.6B-Base's, unchanged. CodeSeed is not affiliated
+with or endorsed by Alibaba Cloud or the Qwen team.

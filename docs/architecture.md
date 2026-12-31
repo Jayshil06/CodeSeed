@@ -12,6 +12,7 @@ CodeSeed is a flat Python package, like Aider and llm. It has 24 modules and abo
 | Answers | `answer.py` | Decides who answers a request: the Python docs, the API templates or the Transformer. Adds references for models trained to use them, and a tested solution from the reference pack when the model has no answer it trusts |
 | Safety | `safety.py` | Refuses harmful requests before any model runs, and holds the patterns for secrets |
 | Model | `neural.py`, `transformer.py` | The CodeSeed Transformer: generation, its confidence and the checks a draft must pass before it is shown |
+| CodeSeed 1.3 | `qwen.py`, `chat.py` | Runs the Qwen3-based model from its standard Hugging Face files, written from the published architecture with no transformers library; the conversation format that training also uses, the read-only tools and the turn loop |
 | Helper models | `language.py`, `engine.py`, `features.py`, `program.py` | The small model that recognizes the type of request, the earlier decoder and the FastAPI program templates |
 | References | `tools.py` | Searches the reference pack (SQLite FTS5), cleans every reference before the model or the terminal sees it, builds the prompt and notices copied lines |
 | Research | `research.py`, `net.py` | When the model is unsure: the official docs' own indexes, matched locally, and the matching pages. With the daily update check (`update.py`), the only network use besides the model download |
@@ -33,6 +34,12 @@ Importing `codeseed.cli` loads no PyTorch and no network code, so the CLI starts
    - everything else goes to the Transformer.
 4. `answer.draft()` adds references when the model was trained to use them, asks `Neural.propose()` for a draft and checks it. If no draft is trusted, a tested solution to a similar task from the reference pack can stand in, with its source and license.
 5. The session prints the note, the code and its sources. `/save` shows the change as a diff and asks before writing.
+
+With CodeSeed 1.3 selected, step 3 and 4 work differently. `Session.converse()` checks the request with `safety.check_safety()`, adds up to two examples from the reference pack to a code request, and passes it to `chat.Conversation.ask()`, which keeps the conversation, so a follow-up such as "make it faster" works:
+
+1. The model reads the conversation in `chat.encode()`'s format. Text from you, from files and from tools passes through `Text.plain()`, which breaks control tokens apart, so a file can't end a message or fake a tool call.
+2. The answer streams to the terminal as it grows. If it is a tool call (`list_files`, `read_file`, `search_files` or `search_docs`), the session shows it, `chat.Tools` runs it through the workspace, which keeps every path inside the project and skips secret files, and the model reads the result and continues. `search_docs` runs only when research is allowed. After 4 rounds of calls the model must answer.
+3. The last code block becomes the answer that `/save` saves, and examples or docs it used are listed with their licenses. `/fix` and `/new` save that block after showing the diff, and `/clear` starts a new conversation.
 
 ## Compared with popular coding CLIs
 
