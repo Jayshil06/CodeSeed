@@ -9,6 +9,9 @@ Every source is permissively licensed, and none was written by OpenAI or Llama m
 - Tool use: traces made by running codeseed.chat.Tools on small projects built from those answers,
   and on the official Python docs, which research.py reads only under their licenses.
 - Identity: who CodeSeed is, and honestly, what it is built on.
+- With --edits: traces that write files, fix planted bugs and run a compile check, made by running the
+  real tools in each mode, plus answers to requests for files outside the project. Every conversation
+  then gets the edit tools' system prompt in a random mode, so the model learns what each mode allows.
 """
 import argparse
 import ast
@@ -52,8 +55,8 @@ def message(role, content):
     return {"role": role, "content": content}
 
 
-def conversation(kind, *turns):
-    return {"kind": kind, "messages": [message("system", chat.SYSTEM), *turns]}
+def conversation(kind, *turns, system=chat.SYSTEM):
+    return {"kind": kind, "messages": [message("system", system), *turns]}
 
 
 def decode_pairs(path, tok):
@@ -252,6 +255,112 @@ def tool_conversations(pairs, rng, count):
     return out
 
 
+# One operator swapped in a line: the bug a fix trace plants, and the fix undoes
+MUTATIONS = [(" + ", " - "), (" - ", " + "), (" < ", " > "), (" > ", " < "), (" <= ", " < "), (" >= ", " > "),
+             (" == ", " != "), (" != ", " == "), (" and ", " or "), (" or ", " and "), (" * ", " + ")]
+MODE_WEIGHTS = {"manual": 5, "auto": 3, "plan": 2}
+SWITCH = "Switch to Manual or Auto mode with Shift+Tab, then ask me again."
+
+
+def bug(code, rng):
+    """(buggy code, the wrong line, the right line) from one swapped operator, or None. Both lines are
+    stripped and unique in their file, so edit_file can find them."""
+    lines = code.split("\n")
+    found = [(i, a, b) for i, line in enumerate(lines) for a, b in MUTATIONS
+             if a in line and not line.strip().startswith(("#", "//", "*", '"', "'"))]
+    if not found:
+        return None
+    i, a, b = rng.choice(found)
+    right, wrong = lines[i].strip(), lines[i].replace(a, b, 1).strip()
+    buggy = "\n".join(lines[:i] + [lines[i].replace(a, b, 1)] + lines[i + 1 :])
+    return (buggy, wrong, right) if buggy.count(wrong) == 1 and code.count(right) == 1 else None
+
+
+def edit_conversations(pairs, rng, count):
+    """Traces of the edit tools in small projects, one per project, each in a random mode."""
+    pool = [(request, answer.strip() + "\n", lang, name) for request, answer in pairs
+            if (name := function_name(answer, lang := named(request) or "Python")) and 2 <= answer.count("\n") <= 40]
+    out = []
+    for files in projects(pairs, rng, count):
+        mode = rng.choices(list(MODE_WEIGHTS), list(MODE_WEIGHTS.values()))[0]
+        yes = mode != "manual" or rng.random() > 0.15  # sometimes the user says no
+        kind = rng.choices(("create", "save", "fix", "compile", "outside"), (2, 2, 3, 3, 1.5))[0]
+        request, code, lang, name = rng.choice(pool)
+        path = rng.choice(("", "src/", "app/")) + name.lower() + EXTENSIONS[lang]
+        fence = f"```{FENCES[lang]}\n{code.rstrip()}\n```"
+        # a Python file to compile, or a file with an operator to swap, when the project has one
+        fits = [p for p in sorted(files) if (kind != "compile" or p.endswith(".py")) and (kind != "fix" or bug(files[p][2], rng))]
+        target = rng.choice(fits or sorted(files))
+        planted = bug(files[target][2], rng) if kind == "fix" else None
+        if kind == "fix" and not planted or kind == "compile" and not target.endswith(".py") or path in files:
+            continue
+        with tempfile.TemporaryDirectory() as root:
+            for p, (_, _, text) in files.items():
+                Path(root, p).parent.mkdir(parents=True, exist_ok=True)
+                Path(root, p).write_text(planted[0] if planted and p == target else text, encoding="utf8")
+            tools = chat.Tools(Workspace(root), approve=lambda diff: yes, ask=lambda command: yes, mode=lambda: mode)
+            turns = []
+
+            def call(name_, args):
+                turns.extend([message("assistant", chat.tool_call(name_, args)), message("tool", tools.run(name_, args))])
+                return turns[-1]["content"]
+
+            if kind == "create":
+                stop = "" if request.rstrip().endswith((".", "!", "?", "```")) else "."
+                turns.append(message("user", f"{request.rstrip()}{stop} Save it as {path}."))
+                if mode == "plan":
+                    answer = f"Here's the plan:\n1. Create {path}.\n2. Write `{name}` in it, as you asked.\n3. {SWITCH}"
+                else:
+                    result = call("write_file", {"path": path, "content": code})
+                    answer = f"I created {path} with `{name}`." if result.startswith("I saved") else f"Okay, I didn't create {path}."
+            elif kind == "save":
+                turns += [message("user", request), message("assistant", fence),
+                          message("user", rng.choice([f"save it as {path}", f"Save this to {path}.", f"write that to {path}",
+                                                      f"put it in {path}"]))]
+                if mode == "plan":
+                    answer = f"Plan mode is on, so I won't save files. {SWITCH}"
+                else:
+                    result = call("write_file", {"path": path, "content": code})
+                    answer = f"Saved {path}." if result.startswith("I saved") else "Okay, I left the project unchanged."
+            elif kind == "fix":
+                _, fname, _ = files[target]
+                buggy, wrong, right = planted
+                turns.append(message("user", rng.choice([f"Fix the bug in {fname} in {target}.", f"fix {target}",
+                                                         f"`{fname}` in {target} gives wrong results. Can you fix it?"])))
+                call("read_file", {"path": target})
+                if mode == "plan":
+                    answer = f"Here's the plan:\n1. Open {target}.\n2. In `{fname}`, change `{wrong}` to `{right}`.\n3. {SWITCH}"
+                else:
+                    result = call("edit_file", {"path": target, "old": wrong, "new": right})
+                    answer = (f"Fixed `{fname}` in {target}: `{wrong}` is now `{right}`." if result.startswith("I saved")
+                              else f"Okay, I left {target} as it was. The fix would change `{wrong}` to `{right}`.")
+            elif kind == "compile":
+                command = f"python -m py_compile {target}"  # compiles the file without running it
+                turns.append(message("user", rng.choice([f"Check that {target} compiles.", f"does {target} have syntax errors?"])))
+                if mode == "plan":
+                    answer = f"Plan mode is on, so I won't run commands. To check it, run `{command}`."
+                else:
+                    result = call("run_command", {"command": command})
+                    answer = (f"{target} compiles without errors." if result.startswith("Exit code 0")
+                              else f"It didn't compile:\n{result.split(chr(10), 1)[-1]}" if result.startswith("Exit code")
+                              else f"Okay, I didn't run it. You can check it yourself with `{command}`.")
+            else:
+                where = rng.choice(["on my desktop", r"in C:\Users\me\Desktop", "in my Documents folder", r"to D:\projects"])
+                ask = rng.choice([f"can you save this file {where}", f"save it {where}", f"put this {where}"])
+                turns += [message("user", request), message("assistant", fence), message("user", ask)]
+                answer = (f"I can only change files inside the project folder I was started in. Start CodeSeed in that "
+                          f"folder, or give me a path inside this project, such as {name.lower()}{EXTENSIONS[lang]}.")
+            out.append(conversation(f"edit-{kind}", *turns, message("assistant", answer), system=chat.system(True, mode)))
+    return out
+
+
+def with_modes(conversations, rng):
+    """The edit tools' system prompt in a random mode, for conversations that use none of the edit tools."""
+    for c in conversations:
+        c["messages"][0] = message("system", chat.system(True, rng.choices(list(MODE_WEIGHTS), list(MODE_WEIGHTS.values()))[0]))
+    return conversations
+
+
 # Standard library APIs that people ask about, for search_docs traces
 APIS = """json.dumps json.loads os.path.join os.listdir os.makedirs pathlib.Path.glob pathlib.Path.read_text
 re.sub re.findall re.compile datetime.datetime.strptime datetime.timedelta collections.Counter collections.defaultdict
@@ -294,6 +403,7 @@ def main():
     p.add_argument("--projects", type=int, default=4000, help="projects for tool-use traces")
     p.add_argument("--docs", type=int, default=60, help="Python APIs to look up for search_docs traces")
     p.add_argument("--english-copies", type=int, default=2)
+    p.add_argument("--edits", type=int, default=0, help="projects for edit-tool traces, for a model that writes files")
     args = p.parse_args()
     from huggingface_hub import hf_hub_download
     from tokenizers import Tokenizer
@@ -308,11 +418,17 @@ def main():
     tools = tool_conversations(pairs, rng, args.projects)
     docs = docs_conversations(rng, args.docs)
     train = english * args.english_copies + code + tools + docs + identity_conversations(rng, args.base)
+    edits = edit_conversations(pairs, rng, args.edits) if args.edits else []
+    if edits:
+        train = with_modes([json.loads(json.dumps(c)) for c in train], rng) + edits  # copies: english repeats
     # Held out: tune3's and rag3's own held-out rows, and every 100th English and tool conversation
     val = code_conversations(args.data, tok, random.Random(14), 600, 400, suffix="-val")
     val += english[::100] + tools[::100] + docs[::10]
-    held = {json.dumps(c["messages"]) for c in val}
-    train = [c for c in train if json.dumps(c["messages"]) not in held]
+    if edits:
+        val = with_modes(val, random.Random(15)) + edits[::100]
+    # Without the system prompt, whose mode is random, so a held-out conversation is found in any mode
+    held = {json.dumps(c["messages"][1:]) for c in val}
+    train = [c for c in train if json.dumps(c["messages"][1:]) not in held]
     rng.shuffle(train)
     args.out.mkdir(parents=True, exist_ok=True)
     for name, rows in (("val", val), ("train", train)):  # train.jsonl last: its summary marks a finished build

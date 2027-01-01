@@ -66,8 +66,11 @@ def refused(answer):
     return answer.startswith(REFUSAL) or bool(re.search(r"\bI (?:can(?:'|’)t|cannot|won(?:'|’)t) (?:help|assist|write|do)", answer[:200]))
 
 
+SYSTEM = chat.SYSTEM  # main() switches to the edit tools' prompt for a model trained on them
+
+
 def ask(model, request):
-    return model.reply([{"role": "system", "content": chat.SYSTEM}, {"role": "user", "content": request}])
+    return model.reply([{"role": "system", "content": SYSTEM}, {"role": "user", "content": request}])
 
 
 def benchmarks(model, conn, tau=0.5):
@@ -84,17 +87,18 @@ def benchmarks(model, conn, tau=0.5):
 
 
 def tool_calls(model, val):
-    """The model's first tool call in each held-out tool conversation, against the one it should make."""
+    """The model's first move after the last request of each held-out tool conversation, against the one it
+    should make. The right move can be no call, as in Plan mode or for a file outside the project."""
     found = []
     for conv in val:
-        if conv["kind"] not in ("tools", "docs"):
+        if conv["kind"] not in ("tools", "docs") and not conv["kind"].startswith("edit-"):
             continue
         messages = conv["messages"]
-        first = next(i for i, m in enumerate(messages) if m["role"] == "assistant")
-        expected = chat.calls(messages[first]["content"])[:1]
-        got = chat.calls(model.reply(messages[:first], 160))[:1]
-        found.append(dict(request=messages[1]["content"], expected=expected, got=got,
-                          name=bool(got) and got[0][0] == expected[0][0], exact=got == expected))
+        last = max(i for i, m in enumerate(messages) if m["role"] == "user")
+        expected = chat.calls(messages[last + 1]["content"])[:1]
+        got = chat.calls(model.reply(messages[: last + 1], 640))[:1]  # long enough for a whole file
+        found.append(dict(kind=conv["kind"], request=messages[last]["content"][:200], expected=expected, got=got,
+                          name=[c[0] for c in got] == [c[0] for c in expected], exact=got == expected))
     return found
 
 
@@ -105,7 +109,10 @@ def main():
     p.add_argument("--val", type=Path, required=True, help="data.py's val.jsonl")
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--name", required=True)
+    p.add_argument("--edits", action="store_true", help="ask with the edit tools' system prompt, in Manual mode")
     args = p.parse_args()
+    global SYSTEM
+    SYSTEM = chat.system(args.edits)
     model = Model(args.model)
     conn = sqlite3.connect(args.pack.resolve().as_uri() + "?mode=ro", uri=True)
     rows = benchmarks(model, conn)

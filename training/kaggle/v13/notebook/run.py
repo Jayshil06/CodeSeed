@@ -20,14 +20,17 @@ SESSION_HOURS = 11.5  # Kaggle stops sessions at 12 hours
 # Training stops and saves by then, so a session never outlasts the week's GPU quota, which could end it
 # without saving its output. 9.1 hours were left on 31 December; a later session continues the run.
 MAX_TRAIN_HOURS = 8.3
-EPOCHS = "0.9"  # 584 steps of about 49 s, about 8.1 hours with evaluations and saves, so it finishes in one session
 COMMIT = "main"  # a branch, or a commit hash to repeat a run exactly
-BASE = "Qwen/Qwen3-0.6B-Base"
-NAME = "c13b"  # a new name starts a fresh fine-tune instead of resuming this one
-# One pass over a mix that fits a session: at about 47 s a step on 2 x T4, two passes over the first
-# mix (60,000 code pairs and 25,000 requests with references) would have taken about 27 hours.
-DATA = "v13data-b"  # a new name builds the data again
-MIX = ["--pairs", "30000", "--rag", "10000", "--english-copies", "3"]
+# The weights to start from: CodeSeed 1.3, released 1 January 2027 (the c13b run, fine-tuned from Qwen3-0.6B-Base)
+BASE = "jayshil06/CodeSeed-1.3"
+BUILT_ON = "Qwen3-0.6B-Base"  # what the identity answers say the model is built on
+NAME = "c13e"  # a new name starts a fresh fine-tune instead of resuming this one
+# c13e teaches CodeSeed 1.3 the edit tools and the modes (data.py --edits), replaying a smaller share of
+# its first mix so it keeps what it knows. One pass, at a lower learning rate than c13b's 2e-5.
+DATA = "v13data-e"  # a new name builds the data again
+MIX = ["--pairs", "12000", "--rag", "3000", "--projects", "1500", "--english-copies", "1", "--edits", "8000"]
+TRAIN = ["--epochs", "1", "--lr", "1e-5", "--warmup", "20"]
+EVAL = ["--edits"]  # measure with the edit tools' system prompt
 PACK = ("jayshil06/CodeSeed-1", "b80bae7ed79ec00a7e1cd69a1982c977418c34bb")  # CodeSeed 1.2's reference pack
 WORK = "/kaggle/working"
 
@@ -66,7 +69,7 @@ if data:
     data = carry(data, DATA)
 else:
     data = f"{WORK}/{DATA}"
-    run(f"{V13}/data.py", "--data", found("data/tune3.bin"), "--out", data, "--base", BASE.split("/")[-1], *MIX)
+    run(f"{V13}/data.py", "--data", found("data/tune3.bin"), "--out", data, "--base", BUILT_ON, *MIX)
     run(f"{V13}/train.py", "pack", "--base", BASE, "--data", data)
 model = f"{WORK}/{NAME}/model"
 if done := found(f"{NAME}/model/model.safetensors"):
@@ -79,7 +82,7 @@ else:
         carry(previous, NAME)
     hours = min(left() - 0.3, MAX_TRAIN_HOURS)
     subprocess.run(["torchrun", "--nproc_per_node", "2", f"{V13}/train.py", "train", "--base", BASE, "--data", data,
-                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}", "--epochs", EPOCHS], check=True,
+                    "--out", f"{WORK}/{NAME}", "--hours", f"{hours:.2f}", *TRAIN], check=True,
                    env={**os.environ, "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
     if not os.path.exists(f"{model}/model.safetensors"):
         print("The session ended before training finished. Run again to continue.", flush=True)
@@ -94,5 +97,5 @@ else:
 
     pack = hf_hub_download(PACK[0], "references.db", revision=PACK[1])
     run(f"{V13}/evaluate13.py", "--model", model, "--pack", pack, "--val", f"{data}/val.jsonl",
-        "--out", f"{WORK}/eval13", "--name", NAME)
+        "--out", f"{WORK}/eval13", "--name", NAME, *EVAL)
 print("Every stage has finished. Change NAME to start a new fine-tune.", flush=True)
