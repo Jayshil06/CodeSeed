@@ -35,8 +35,8 @@ Written 1 January 2027. Delete this file before merging into `main`.
 
 ## Next
 
-1. **Data** (Kaggle `jayshil06/codeseed-13-train` version 11, CPU) builds `v13data-e`. It ends with `This session has no GPU, so it stops after the data.`
-2. **Training**, after the GPU quota refreshes on 2 January at 05:30 IST (only 0.9 h were left on 1 January). Run `kaggle kernels push -p training/kaggle/v13/notebook` (the committed metadata has GPU on). About 2 to 3 hours, depending on the packed rows. It ends with `Trained. Run again without a GPU to measure it.`
+1. **Data: done** (Kaggle `jayshil06/codeseed-13-train` version 11, CPU, 1 January). It holds 7,472 edit traces (fix 1,897, compile 1,776, create 1,419, save-as 1,368, outside the project 1,012), replayed code 13,229, tools 6,460, English 5,233, references 1,768, refusals 1,284, identity 66 and docs 27. That packs into 11,440 rows of 2,048 tokens (about 6.0M learned tokens), with 76 held-out edit conversations.
+2. **Training**, after the GPU quota refreshes on 2 January at 05:30 IST (only 0.9 h were left on 1 January). Run `kaggle kernels push -p training/kaggle/v13/notebook` (the committed metadata has GPU on). About 357 steps at about 49 seconds, so about 5 hours. It ends with `Trained. Run again without a GPU to measure it.`
 3. **Evaluation** on a free CPU session: push with GPU off for that push only, then restore the file:
    ```bash
    sed -i 's/"enable_gpu": true/"enable_gpu": false/; s/ "machine_shape": "NvidiaTeslaT4",//' training/kaggle/v13/notebook/kernel-metadata.json
