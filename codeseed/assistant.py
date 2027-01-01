@@ -93,12 +93,23 @@ class Session:
         "/settings": "change_settings",
         "/sources": "show_sources",
         "/clear": "clear",
+        "/mode": "set_mode",
+        "/context": "show_context",
+        "/compact": "compact",
+    }
+    # What each mode allows, in a sentence for the user
+    MODES = {
+        "manual": "Manual mode: I show each file change and ask before writing it, and ask before running a command.",
+        "auto": "Auto mode: file changes inside the project apply at once (/undo reverses them). Commands still ask, "
+                "except read-only ones such as git status.",
+        "plan": "Plan mode: I only read and search, then answer with steps. Nothing changes and nothing runs.",
     }
 
     def __init__(self, root, approve=confirm, interactive=True):
         self.ws = Workspace(root)
-        self.approve = approve
+        self.approve = approve  # the user's yes or no to a diff; change() decides by mode
         self.interactive = interactive
+        self.mode = settings.get("mode")
         self.model = None
         self.generator = None
         self.raw_mode = False
@@ -196,12 +207,83 @@ class Session:
 
         return Neural()
 
-    def conversation(self):
-        if self.talk is None:
-            from .chat import Conversation, Tools
+    @property
+    def editing(self):
+        """Whether the selected model was trained to write files and run commands."""
+        return assets.selected in assets.EDIT_MODELS
 
-            self.talk = Conversation(self.neural(), Tools(self.ws, self.research_allowed))
+    def conversation(self):
+        from .chat import Conversation, Tools, system
+
+        if self.talk is None:
+            tools = Tools(self.ws, self.research_allowed, self.change, self.allow_command, lambda: self.mode)
+            self.talk = Conversation(self.neural(), tools)
+        self.talk.messages[0]["content"] = system(self.editing, self.mode)  # the mode may have changed
         return self.talk
+
+    def writable(self):
+        if self.mode == "plan":
+            raise ValueError("Plan mode is on, so I don't change files. Press Shift+Tab or use /mode manual to allow it.")
+
+    def change(self, diff):
+        """A file change by mode: Auto applies it and shows the diff, Manual asks. Plan mode never gets here."""
+        if self.mode != "auto":
+            return self.approve(diff)
+        say("\nAuto mode applied this change. /undo reverses it.")
+        ui.paint(*ui.diff(diff))
+        return True
+
+    def allow_command(self, command):
+        """The user's yes to a command the model wants to run. A one-shot run can't ask, so it never runs one."""
+        if not self.interactive:
+            return False
+        ui.paint(("dim", "\nThe model wants to run: "), ("", command))
+        try:
+            return input("Run it in the project folder? [y/N] ").strip().lower() in ("yes", "y")
+        except EOFError:
+            return False
+
+    def set_mode(self, rest):
+        value = rest.strip().lower()
+        if value and value not in settings.VALUES["mode"]:
+            raise ValueError("Use /mode manual, /mode auto or /mode plan.")
+        self.mode = value or self.mode
+        say(self.MODES[self.mode], "✓" if value else ui.ICON)
+        if not value:
+            say("Change it with /mode NAME or Shift+Tab. /settings mode sets the mode new sessions start in.")
+
+    def next_mode(self):
+        """Shift+Tab: the next mode, for this session."""
+        modes = settings.VALUES["mode"]
+        self.mode = modes[(modes.index(self.mode) + 1) % len(modes)]
+
+    def show_context(self, rest=""):
+        if not self.chatting:
+            say("CodeSeed 1.1 and 1.2 answer each request on its own, so there's no conversation to measure.")
+            return
+        system, used, window = self.conversation().tokens()
+        total = system + used
+        say(f"Context: {total:,} of {window:,} tokens used ({100 * total // window}%).", ui.ICON)
+        ui.paint(("dim", "  System prompt  "), ("", f"{system:,}"))
+        ui.paint(("dim", "  Conversation   "), ("", f"{used:,} in {len(self.talk.messages) - 1} messages"))
+        ui.paint(("dim", "  Free           "), ("", f"{window - total:,}"))
+        say("When it fills up, the oldest messages drop out. /compact summarizes them; /clear starts over.")
+
+    def compact(self, rest=""):
+        if not self.chatting:
+            say("Only CodeSeed 1.3 keeps a conversation to compact.")
+            return
+        talk = self.conversation()
+        if len(talk.messages) < 3:
+            say("There's nothing to compact yet.")
+            return
+        before = sum(talk.tokens()[:2])
+        with ui.working("Summarizing the conversation"):
+            summary = talk.compact(rest.strip())
+        if not summary:
+            say("I couldn't summarize the conversation, so I kept it as it was.")
+            return
+        say(f"Compacted the conversation from {before:,} to {sum(talk.tokens()[:2]):,} tokens.\n{summary}", "✓")
 
     def clear(self, rest=""):
         if self.talk:
@@ -399,6 +481,8 @@ class Session:
         if value not in choices:
             raise ValueError(f"Use /settings {name} followed by " + ", ".join(choices[:-1]) + f" or {choices[-1]}.")
         settings.put(name, value)
+        if name == "mode":
+            self.mode = value  # new sessions start in it, and so does this one from now
         say(f"{name.capitalize()} is now {value}.", "✓")
 
     def show_sources(self, rest):
@@ -415,7 +499,8 @@ class Session:
             say("Showing 100 files. Use /files FOLDER to narrow the list.")
 
     def undo(self, rest):
-        say(self.ws.undo(self.approve))
+        self.writable()
+        say(self.ws.undo(self.change))
         self.focus = ""
 
     def replace(self, rest):
@@ -434,8 +519,9 @@ class Session:
         self.save(name, text.replace(old, new, 1), before)
 
     def save(self, name, text, before):
+        self.writable()
         validate(name, text)
-        result = self.ws.write(name, text, self.approve, before)
+        result = self.ws.write(name, text, self.change, before)
         saved = result.startswith("I saved")
         if saved:
             self.focus = name
@@ -501,7 +587,7 @@ class Session:
                 self.save(name, joined(before, code), before)
             elif name:
                 say("No file was written.")
-            elif code and self.interactive:
+            elif code and self.interactive and not self.editing:
                 ui.paint(("dim", "Use /save FILE to review a file change."))
             return
         self.unsure = None

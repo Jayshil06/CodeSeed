@@ -111,7 +111,8 @@ def main(argv=None):
         if sys.stdin.isatty() and sys.stdout.isatty():
             from .editor import Editor, Suggest
 
-            session.editor = Editor(Suggest(COMMANDS, session.ws.files, session.model_options), status=assets.label)
+            session.editor = Editor(Suggest(COMMANDS, session.ws.files, session.model_options),
+                                    status=lambda: f"{assets.label()} · {session.mode.capitalize()}", switch=session.next_mode)
         mode = "Raw Transformer" if opts.raw else "Local coding assistant"
         ui.banner(__version__, mode, session.ws.root, assets.label())
         if session.editor and (news := update.notice(__version__)):

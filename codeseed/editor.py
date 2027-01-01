@@ -66,7 +66,7 @@ class Suggest(Completer):
 
 
 class Editor:
-    def __init__(self, completer=None, status=None, **terminal):
+    def __init__(self, completer=None, status=None, switch=None, **terminal):
         self.images = {}
         self.status = status
         self.note = ""
@@ -99,6 +99,11 @@ class Editor:
             self.images[number] = raw
             buf.insert_text(f"[Image {number}]")
             self.note = "Image attached. Enter reads the text. Backspace removes the attachment."
+
+        @keys.add("s-tab", filter=Condition(lambda: switch is not None))
+        def _(event):
+            switch()  # the next mode; the toolbar shows it
+            event.app.invalidate()
 
         @keys.add("c-v", eager=True)
         @keys.add(Keys.BracketedPaste, eager=True)

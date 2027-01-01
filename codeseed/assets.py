@@ -45,6 +45,8 @@ EXTRA = {"codeseed-1.2": ("references.db",)}
 # only these files, and they share CodeSeed 1.2's reference pack.
 CHAT_FILES = ("config.json", "model.safetensors", "tokenizer.json")
 CHAT_MODELS = {"codeseed-1.3"}
+# Chat models trained to write files and run commands (chat.EDIT_TOOLS). Others only read.
+EDIT_MODELS = set()
 SHARED = {"references.db": ("jayshil06/CodeSeed-1", REVISION_1_2)}
 
 

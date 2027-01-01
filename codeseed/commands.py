@@ -31,12 +31,16 @@ Session
   /model [NAME]               Choose the model, such as /model 1.1
   /settings [NAME VALUE]      Change the model, research and update checks
   /clear                      Start a new conversation with CodeSeed 1.3
+  /mode [manual|auto|plan]    How I change files and run commands
+  /context                    Show how much of the conversation's context is used
+  /compact [focus]            Summarize the conversation to free context
   /examples                   Show requests to try
   /help                       Show this help
   /quit                       Close the session
 
 Keys
   Tab                         Complete a command or file name
+  Shift+Tab                   Switch between Manual, Auto and Plan mode
   Up and Down                 Recall requests from this session
   Ctrl+J or Alt+Enter         Start a new line in the request
   Alt+V                       Attach a copied image, then Enter to read it
@@ -45,7 +49,7 @@ Keys
   Ctrl+D                      Close the session
   Ctrl+L                      Clear the screen
 
-I show the diff and ask before writing. I never execute your project."""
+In Manual mode I show each diff and ask before writing, and I ask before running any command."""
 COMMANDS = dict(re.findall(r"^  (/\w+).*?  +(\S.*)$", HELP, re.M))
 EXAMPLES = """Try a request like one of these.
   /raw implement binary search

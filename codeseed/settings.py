@@ -10,9 +10,10 @@ OPTIONS = {
     "model": "The model for new sessions. /model changes it too",
     "research": "Search the official docs when the model is unsure",
     "updates": "Check once a day whether a newer CodeSeed is out",
+    "mode": "The mode new sessions start in. Shift+Tab or /mode changes it for a session",
 }
-VALUES = {"research": ("ask", "on", "off"), "updates": ("on", "off")}
-DEFAULTS = {"research": "ask", "updates": "on"}
+VALUES = {"research": ("ask", "on", "off"), "updates": ("on", "off"), "mode": ("manual", "auto", "plan")}
+DEFAULTS = {"research": "ask", "updates": "on", "mode": "manual"}
 
 
 def home():
