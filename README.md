@@ -54,14 +54,17 @@ Type a request in plain English, or use a command.
 | `/fix maths.py divide` | Suggests a fix for one Python function |
 | `/save search.py` | Saves the last answer |
 | `/undo` | Reverses the last saved change |
+| `/mode auto` | Changes how CodeSeed edits: **Manual** (the default) shows each change and asks first, **Auto** applies changes inside your project at once (`/undo` reverses them), and **Plan** only reads and answers with steps. **Shift+Tab** switches between them, and the bottom bar shows the current one |
+| `/context` | Shows how much of CodeSeed 1.3's memory the conversation fills |
+| `/compact` | Replaces the conversation with a short summary, to make room. `/compact the login bug` keeps the summary on one topic |
 | `/settings` | Every setting in one place: the model, research and update checks. In a terminal it opens a picker; `/settings NAME VALUE` changes one directly |
 | `/model` | Shows or changes the model. Your choice is kept for new sessions. CodeSeed 1.3 is the default: it chats, remembers the conversation until `/clear`, and reads your project's files (about 1.3 GB). `/model codeseed-1.2` and `/model codeseed-1.1` switch to the earlier, smaller and faster models, which answer one request at a time |
 | `/help` | Lists every command |
 | `/quit` | Closes CodeSeed |
 
-CodeSeed shows you each change and asks before saving. It never runs the code it writes.
+In Manual mode, CodeSeed shows you each change and asks before saving. It never runs the code it writes, and it only changes files inside the project folder you start it in.
 
-**Handy keys:** **Tab** completes commands and file names. **Up** brings back earlier requests. **Alt+V** reads text from a copied image. **Ctrl+C** stops the current task.
+**Handy keys:** **Tab** completes commands and file names. **Shift+Tab** switches the mode. **Up** brings back earlier requests. **Alt+V** reads text from a copied image. **Ctrl+C** stops the current task.
 
 ## Look things up (optional)
 
