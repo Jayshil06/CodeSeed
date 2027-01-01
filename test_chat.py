@@ -405,6 +405,20 @@ class ModeTests(SessionTests):
             with self.assertRaises(ValueError):
                 s.route("/mode turbo")
 
+    def test_a_model_that_edits_gets_plain_requests_and_writes_files(self):
+        with tempfile.TemporaryDirectory() as root:
+            save = chat.tool_call("write_file", {"path": "fib.py", "content": "x = 1\n"})
+            s, engine = self.session(root, "```python\nx = 1\n```", save, "Saved fib.py.", "Plan mode is on.")
+            with mock.patch.object(assets, "EDIT_MODELS", {"codeseed-1.3"}):
+                self.run_route(s, "write x = 1")
+                out = self.run_route(s, "save it as fib.py")  # an alias for /save with older models
+                self.assertIn("› Writing fib.py", out)
+                self.assertTrue(Path(root, "fib.py").exists())
+                self.assertIn("run_command(command)", engine.prompts[-1])  # the edit tools' prompt
+                self.run_route(s, "/mode plan")
+                self.run_route(s, "save it again")
+                self.assertIn("Plan mode: don't change files", engine.prompts[-1])  # the prompt follows the mode
+
     def test_the_mode_setting_starts_new_sessions(self):
         with tempfile.TemporaryDirectory() as root:
             s, _ = self.session(root)

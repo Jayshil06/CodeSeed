@@ -751,6 +751,11 @@ class Session:
         if image_request:
             self.read_images([image_request[1].strip('"')])
             return
+        if self.editing and not line.startswith("/"):
+            # A model that writes files itself gets plain requests such as "save it as a.py" or "fix calc.py"
+            # with the whole conversation, instead of the aliases that turn them into commands for older models.
+            self.converse(line)
+            return
         line = translate(line, self.focus)
         cmd, _, rest = line.partition(" ")
         cmd = cmd.lower()
