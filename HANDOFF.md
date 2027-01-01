@@ -49,10 +49,16 @@ Written 1 January 2027. Delete this file before merging into `main`.
    - refusals and the sample English answers hold up.
    
    Then try it in a real terminal (see `docs/training.md`, the CodeSeed 1.3 section, and the pseudo-console notes: spawn pywinpty with `backend=winpty.Backend.WinPTY`).
-5. **The name is the user's decision:** CodeSeed 1.3.1 or CodeSeed 1.4. Either way it gets its own Hugging Face repo (`jayshil06/CodeSeed-<name>`) with Qwen3-0.6B-Base's LICENSE, `training/kaggle/v13/hub/NOTICE` (update it to say it continues CodeSeed 1.3) and a model card.
-6. **Release.**
-   - In `codeseed/assets.py`, add the model to `MODELS`, `SIZES`, `ABOUT`, `CHAT_MODELS` and `EDIT_MODELS`, and make it `DEFAULT`.
-   - Update the README: the model writes files and runs commands with approval, and "it never runs the code it writes" changes to say commands run only after your yes.
-   - Update `docs/training.md`, set the version to 1.5.0, and set `COMMIT = "main"` in the notebook.
-   - Delete this file and run all tests.
-   - Ask the user, then merge and tag `v1.5.0`.
+5. **No new model: this updates CodeSeed 1.3** (the user's decision, 1 January). Upload the c13e files as a new commit to the existing `jayshil06/CodeSeed-1.3`:
+   - the model files from `c13e/model`;
+   - `README.md`: the model card, updated with what changed (it writes files, fixes code and runs commands in Manual, Auto and Plan mode) and the new results, keeping the earlier results as history;
+   - `NOTICE`: add that the 2 January update fine-tuned it further on edit-tool traces.
+   
+   `LICENSE` stays. CLI 1.4.0 stays pinned to the old commit `9f671d9`, so it keeps working unchanged.
+6. **Release as CLI 1.5.0.**
+   - In `codeseed/assets.py`, set `REVISION_1_3` to the new commit and `EDIT_MODELS = {"codeseed-1.3"}`. The name, size and default stay; `ABOUT` can say it also edits files.
+   - Update the README: CodeSeed 1.3 writes files and runs commands with approval, and "it never runs the code it writes" changes to say commands run only after your yes.
+   - Update `docs/training.md` with a section on the 2 January update of CodeSeed 1.3.
+   - Set the version to 1.5.0 in `codeseed/__init__.py` and `npm/package.json`, set `COMMIT = "main"` in the notebook, delete this file and run all tests.
+   - Check the real download of the new commit, and one conversation in a real terminal.
+   - Ask the user, then merge into `main`, push once, wait for GitHub Actions, then ask again before tagging `v1.5.0`.
