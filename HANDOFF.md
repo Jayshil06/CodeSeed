@@ -2,6 +2,32 @@
 
 Written 1 January 2027. Delete this file before merging into `main`.
 
+## Start here (2 January, on the other PC)
+
+The user starts the training run themselves on 2 January, after the GPU quota refreshes at **05:30 IST**:
+
+```bash
+git fetch && git checkout modes-and-tools && git pull
+kaggle kernels push -p training/kaggle/v13/notebook
+```
+
+The committed `kernel-metadata.json` has GPU on, and the data is already built, so this session only trains: about 357 steps at about 49 seconds, **about 5 hours**. Check it with:
+
+```bash
+kaggle kernels status jayshil06/codeseed-13-train
+kaggle kernels logs jayshil06/codeseed-13-train | tail -20
+```
+
+| Log line | Meaning | Next |
+| --- | --- | --- |
+| `{"rows": 11440, ..., "steps": 357, "start": 0}` | Training started from CodeSeed 1.3 | Wait |
+| `{"step": N, "loss": ...}` | Training; every 200 steps also `val_loss` | Wait |
+| `Trained. Run again without a GPU to measure it.` | The model is saved in `c13e/model` | Start the evaluation (Next, step 3) |
+| `The session ended before training finished. Run again to continue.` | Out of session time | Push again; it resumes from `c13e/latest.pt` |
+| Status ERROR | Read the traceback | Fix on the branch, rerun `smoke.py` if `train.py` changed (`kaggle kernels push -p training/kaggle/v13/smoke-notebook`), then push again |
+
+If you're the agent: once the user says training has started, watch for the lines above, then carry on from Next, step 3. To stop a running session, use the Kaggle page, View Active Events, the session's menu, Stop Session; the Kaggle CLI can't cancel a run.
+
 ## Rules
 
 - Work on branch `modes-and-tools`. A branch push starts no GitHub Actions; push to `main` once, at the end.
@@ -21,7 +47,7 @@ Written 1 January 2027. Delete this file before merging into `main`.
   - Commands always ask, except read-only ones in Auto mode (`git status`, `git diff`, `ls`, `dir`).
   - `DANGER` blocks system-wide deletion, disk tools, shutdown and piped downloads in every mode.
   - `system(edits, mode)` is the prompt for models trained on these tools; CodeSeed 1.3 keeps `SYSTEM`.
-  - The tools are offered only to models in `assets.EDIT_MODELS`, which is empty until the new model is published. For those models, plain requests skip the aliases that turn "save it as a.py" into `/save`.
+  - The tools are offered only to models in `assets.EDIT_MODELS`, which is empty until the updated CodeSeed 1.3 is released. For those models, plain requests skip the aliases that turn "save it as a.py" into `/save`.
 - **`/context`** shows the context used, and **`/compact [focus]`** replaces the conversation with the model's summary.
 - **Real-terminal check** with a scripted model, on 1 January: Shift+Tab cycles Manual, Auto, Plan; Manual wrote a file after its diff and y; Auto applied an `edit_file`; Plan refused a write; `run_command` asked first; `/context` and `/compact` worked.
 - **Training data** (`training/kaggle/v13/data.py --edits`):
@@ -36,7 +62,7 @@ Written 1 January 2027. Delete this file before merging into `main`.
 ## Next
 
 1. **Data: done** (Kaggle `jayshil06/codeseed-13-train` version 11, CPU, 1 January). It holds 7,472 edit traces (fix 1,897, compile 1,776, create 1,419, save-as 1,368, outside the project 1,012), replayed code 13,229, tools 6,460, English 5,233, references 1,768, refusals 1,284, identity 66 and docs 27. That packs into 11,440 rows of 2,048 tokens (about 6.0M learned tokens), with 76 held-out edit conversations.
-2. **Training**, after the GPU quota refreshes on 2 January at 05:30 IST (only 0.9 h were left on 1 January). Run `kaggle kernels push -p training/kaggle/v13/notebook` (the committed metadata has GPU on). About 357 steps at about 49 seconds, so about 5 hours. It ends with `Trained. Run again without a GPU to measure it.`
+2. **Training:** the user starts it on 2 January after 05:30 IST (see Start here). It ends with `Trained. Run again without a GPU to measure it.`
 3. **Evaluation** on a free CPU session: push with GPU off for that push only, then restore the file:
    ```bash
    sed -i 's/"enable_gpu": true/"enable_gpu": false/; s/ "machine_shape": "NvidiaTeslaT4",//' training/kaggle/v13/notebook/kernel-metadata.json
