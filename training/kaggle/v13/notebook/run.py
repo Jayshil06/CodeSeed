@@ -20,7 +20,7 @@ SESSION_HOURS = 11.5  # Kaggle stops sessions at 12 hours
 # Training stops and saves by then, so a session never outlasts the week's GPU quota, which could end it
 # without saving its output. 9.1 hours were left on 31 December; a later session continues the run.
 MAX_TRAIN_HOURS = 8.3
-COMMIT = "main"  # a branch, or a commit hash to repeat a run exactly
+COMMIT = "modes-and-tools"  # a branch, or a commit hash to repeat a run exactly
 # The weights to start from: CodeSeed 1.3, released 1 January 2027 (the c13b run, fine-tuned from Qwen3-0.6B-Base)
 BASE = "jayshil06/CodeSeed-1.3"
 BUILT_ON = "Qwen3-0.6B-Base"  # what the identity answers say the model is built on
