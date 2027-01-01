@@ -1,0 +1,58 @@
+# Handoff: modes, edit tools and their fine-tune (branch `modes-and-tools`)
+
+Written 1 January 2027. Delete this file before merging into `main`.
+
+## Rules
+
+- Work on branch `modes-and-tools`. A branch push starts no GitHub Actions; push to `main` once, at the end.
+- Commit messages: one or two short lines, no Co-Authored-By.
+- Training runs on Kaggle only. The user saves the Kaggle token in `~/.kaggle/access_token` and does `hf auth login` themselves; never ask for either in chat, never read or print them.
+- Times in IST (UTC+5:30). Ask the user before pushing to `main` and before pushing a release tag.
+- Never run a test that passes a destructive command to a real shell. The denylist test stubs `subprocess.run` so nothing can run.
+
+## Done (all 236 tests pass)
+
+- **Modes** (`codeseed/assistant.py`, `settings.py`, `editor.py`, `cli.py`):
+  - **Manual** asks before each change and command; **Auto** applies file changes (shows the diff, `/undo` reverses); **Plan** changes nothing.
+  - Shift+Tab or `/mode NAME` switches the mode for a session; `/settings mode` sets the mode new sessions start in. The bottom bar shows it.
+  - `/save`, `/fix` and `/undo` follow the modes too.
+- **Tools** (`codeseed/chat.py`):
+  - `write_file`, `edit_file` and `run_command`, through the workspace's diff and approval.
+  - Commands always ask, except read-only ones in Auto mode (`git status`, `git diff`, `ls`, `dir`).
+  - `DANGER` blocks system-wide deletion, disk tools, shutdown and piped downloads in every mode.
+  - `system(edits, mode)` is the prompt for models trained on these tools; CodeSeed 1.3 keeps `SYSTEM`.
+  - The tools are offered only to models in `assets.EDIT_MODELS`, which is empty until the new model is published. For those models, plain requests skip the aliases that turn "save it as a.py" into `/save`.
+- **`/context`** shows the context used, and **`/compact [focus]`** replaces the conversation with the model's summary.
+- **Real-terminal check** with a scripted model, on 1 January: Shift+Tab cycles Manual, Auto, Plan; Manual wrote a file after its diff and y; Auto applied an `edit_file`; Plan refused a write; `run_command` asked first; `/context` and `/compact` worked.
+- **Training data** (`training/kaggle/v13/data.py --edits`):
+  - traces for create, save-as, fixing a planted bug (`read_file` then `edit_file`), a compile check (`run_command` with `python -m py_compile`, which doesn't run the file) and files outside the project;
+  - each trace in Manual, Auto or Plan mode, with some declined approvals;
+  - the older data replayed under the new prompt.
+- **Notebook** `training/kaggle/v13/notebook/run.py`:
+  - `NAME = "c13e"`, continuing from `BASE = "jayshil06/CodeSeed-1.3"` on `DATA = "v13data-e"`;
+  - one pass at learning rate 1e-5;
+  - `EVAL = ["--edits"]` measures with the edit prompt and scores the edit traces.
+
+## Next
+
+1. **Data** (Kaggle `jayshil06/codeseed-13-train` version 11, CPU) builds `v13data-e`. It ends with `This session has no GPU, so it stops after the data.`
+2. **Training**, after the GPU quota refreshes on 2 January at 05:30 IST (only 0.9 h were left on 1 January). Run `kaggle kernels push -p training/kaggle/v13/notebook` (the committed metadata has GPU on). About 2 to 3 hours, depending on the packed rows. It ends with `Trained. Run again without a GPU to measure it.`
+3. **Evaluation** on a free CPU session: push with GPU off for that push only, then restore the file:
+   ```bash
+   sed -i 's/"enable_gpu": true/"enable_gpu": false/; s/ "machine_shape": "NvidiaTeslaT4",//' training/kaggle/v13/notebook/kernel-metadata.json
+   kaggle kernels push -p training/kaggle/v13/notebook
+   git checkout -- training/kaggle/v13/notebook/kernel-metadata.json
+   ```
+4. **Decide.** Compare `eval13/c13e.json` with CodeSeed 1.3 (c13b: HumanEval 55 and 59, MBPP 122 and 110, tool calls right in 189 of 192, harmful refused 11 of 12, harmless 1 of 10). Release if:
+   - code scores stay within a few tasks of c13b's;
+   - the right move (a tool, or no call in Plan mode and for paths outside the project) comes in at least 80% of the held-out `edit-*` conversations (see `c13e-details.json`);
+   - refusals and the sample English answers hold up.
+   
+   Then try it in a real terminal (see `docs/training.md`, the CodeSeed 1.3 section, and the pseudo-console notes: spawn pywinpty with `backend=winpty.Backend.WinPTY`).
+5. **The name is the user's decision:** CodeSeed 1.3.1 or CodeSeed 1.4. Either way it gets its own Hugging Face repo (`jayshil06/CodeSeed-<name>`) with Qwen3-0.6B-Base's LICENSE, `training/kaggle/v13/hub/NOTICE` (update it to say it continues CodeSeed 1.3) and a model card.
+6. **Release.**
+   - In `codeseed/assets.py`, add the model to `MODELS`, `SIZES`, `ABOUT`, `CHAT_MODELS` and `EDIT_MODELS`, and make it `DEFAULT`.
+   - Update the README: the model writes files and runs commands with approval, and "it never runs the code it writes" changes to say commands run only after your yes.
+   - Update `docs/training.md`, set the version to 1.5.0, and set `COMMIT = "main"` in the notebook.
+   - Delete this file and run all tests.
+   - Ask the user, then merge and tag `v1.5.0`.
